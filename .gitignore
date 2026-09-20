@@ -1,0 +1,19 @@
+# .NET build output
+bin/
+obj/
+
+# .NET IDE/tooling
+.vs/
+*.user
+
+# Node / frontend
+node_modules/
+dist/
+
+# Environment / secrets
+.env*
+!.env.example
+
+# OS files
+.DS_Store
+Thumbs.db
