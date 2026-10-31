@@ -17,3 +17,16 @@ dist/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Test output
+TestResults/
+coverage/
+*.trx
+
+# Local credentials, certificates, and overrides
+.aws/
+*.pfx
+*.p12
+*.key
+appsettings.Local.json
+appsettings.*.local.json

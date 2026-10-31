@@ -1,7 +1,13 @@
-<!-- Last updated: 2026-09-08 -->
-<!-- Last change: Added project discovery (search/filter), expanded material fields, clarified derived progress, and reduced over-specification of ownership implementation -->
+<!-- Last updated: 2026-10-30 -->
+<!-- Last change: Clarified implemented foundation versus planned product requirements -->
 
 # DIY Project Planner - Product Requirements Document
+
+## Implementation Status
+
+Roadmap Steps 1–3 are complete: the .NET 8 API skeleton, health endpoint, Swagger, Docker-hosted PostgreSQL, EF Core/Npgsql configuration, applied Identity migration, Identity Core services, and development-only seeded user with `ICurrentUser`. Six unit tests cover current-user resolution and environment guards.
+
+The requirements and success criteria below describe the target product. Project CRUD, steps, materials, resource links, ownership filtering, React, login/authentication, CI, and deployment remain unimplemented. AI features are also unimplemented and are not part of the current requirements or roadmap. The seeded user has no password and is available only in Development.
 
 ## Problem Statement
 Real-world DIY and personal projects (home improvement, car maintenance, PC builds, repairs, crafts) tend to get spread across notes, browser tabs, shopping lists, and memory. When work is paused for a few days or weeks, it becomes hard to remember what was already done, what comes next, what materials are still needed, and what the project is going to cost.
@@ -31,7 +37,7 @@ Individuals working on hands-on personal projects (home improvement, car mainten
 - **Authentication: ASP.NET Core Identity** — deferred to a later phase (see Scope), but the schema is designed up front so it drops in without a data model rework.
 - **Testing: xUnit** — chosen by the developer for backend service/API test coverage.
 - **Containerization: Docker** — used for local development (API + Postgres, and eventually the frontend).
-- **Deployment: public cloud host, TBD** — the developer wants the finished MVP deployed publicly for their portfolio; specific host/provider is an open decision for the architecture doc.
+- **Deployment: Render (planned)** — selected in the architecture document for the API, static frontend, and managed PostgreSQL; deployment is not yet implemented.
 
 ### Data Model Notes
 - `Project` belongs to a `User` (owner) and has a `Category` and a `Status`.

@@ -1,12 +1,14 @@
-<!-- Last updated: 2026-09-14 -->
-<!-- Last change: Reworded auth-phase ICurrentUser transition claim; added Step (ProjectId, Position) unique constraint and reordering/test invariant notes -->
+<!-- Last updated: 2026-10-30 -->
+<!-- Last change: Distinguished implemented foundation from planned architecture and deployment -->
 
 # DIY Project Planner - Technical Architecture
 
 ## System Overview
-A single-page React frontend talks to an ASP.NET Core Web API over JSON/HTTPS. The API is organized as thin controllers over a service layer, backed by PostgreSQL via EF Core. There is no authentication yet: every request is attributed to a single seeded user through an `ICurrentUser` abstraction, so the ownership model and its tests are real from day one without any hard-coded IDs to later unwind.
+The implemented system is a .NET 8 ASP.NET Core API with `GET /health`, Development Swagger, PostgreSQL via EF Core/Npgsql, and the applied initial Identity schema. Identity Core services use EF stores. In Development only, startup seeds a passwordless user and scoped `ICurrentUser` resolves that user's fixed ID. Registration, login, and authentication middleware are not implemented. Six unit tests cover the current-user contract and environment guards; database integration tests remain planned.
 
-Locally, the API and PostgreSQL run via Docker Compose; the frontend runs against the containerized API with its own dev server. In production, the API, static frontend build, and a managed PostgreSQL instance are hosted on Render, deployed from GitHub with CI enforced by GitHub Actions.
+Docker Compose currently runs PostgreSQL only; the API runs on the host. Migrations are applied explicitly with `dotnet ef database update`, not automatically on startup. There is no frontend, project CRUD, CI workflow, or deployment yet.
+
+The diagram and component descriptions below describe the target architecture: a React SPA calling thin controllers and entity services backed by PostgreSQL, with no repository layer. API containerization, Render hosting, and GitHub Actions remain planned.
 
 ```mermaid
 graph TD
@@ -43,7 +45,7 @@ graph TD
 
 ## Component Breakdown
 
-- **React SPA**: renders the project list/detail views, calls the API, has no server-side rendering or business logic of its own. Build tooling (e.g., Vite) is an open decision, not yet made.
+- **React SPA**: renders the project list/detail views, calls the API, has no server-side rendering or business logic of its own. The roadmap specifies Vite for the planned scaffold.
 - **Controllers**: handle HTTP concerns only (routing, model binding, status codes). They call into services and translate results/exceptions into `ActionResult`s; no EF Core or business logic lives here.
 - **Services**: hold all business logic (ownership checks, cost aggregation, progress derivation, step reordering, resource-link parent validation). Each major entity has a corresponding service interface (`IProjectService`, `IStepService`, `IMaterialService`, `IResourceLinkService`).
 - **AppDbContext (EF Core)**: the only component that talks to PostgreSQL. There is deliberately no repository layer on top of it: `DbContext` already implements the Unit of Work/Repository patterns, so an additional repository abstraction would mostly rename EF Core calls without adding real value at this project's size.
@@ -52,7 +54,7 @@ graph TD
 ## Data Model
 
 ### Current User & Future Authentication
-`ApplicationUser : IdentityUser` is defined now, and `AppDbContext : IdentityDbContext<ApplicationUser>` from the start, even though registration, login, authentication middleware, and the user-facing auth flow are deferred to a later phase. One `ApplicationUser` row is seeded at startup (a fixed, well-known Id), and an `ICurrentUser` service resolves "the current user" for every request:
+`ApplicationUser : IdentityUser` is defined now, and `AppDbContext : IdentityDbContext<ApplicationUser>` from the start, even though registration, login, authentication middleware, and the user-facing auth flow are deferred to a later phase. In Development only, one passwordless `ApplicationUser` row is seeded at startup with a fixed, well-known Id using `UserManager`. Existing rows with that Id are preserved. `ICurrentUser` and the seeder are registered only in Development, and both implementations reject other environments. Production has no seeded-user fallback; authenticated user resolution remains a later phase. The following examples illustrate the current-user contract:
 
 ```csharp
 public interface ICurrentUser
@@ -79,6 +81,8 @@ Controllers and services depend only on `ICurrentUser`, never on a literal ID or
 **Trade-off**: adopting the Identity schema (`AspNetUsers` and friends) now means the `Users` table carries several columns (`PasswordHash`, `SecurityStamp`, `PhoneNumber`, lockout fields, etc.) that are unused until the auth phase. That cost is accepted deliberately to avoid a schema rework and a rewrite of every `UserId` foreign key and ownership query when Identity is wired up later, since `ApplicationUser.Id` (a `string`, Identity's default key type) is the same type `Project.UserId` will reference then. Primary keys are otherwise kept as `int` for `Project`, `Step`, `Material`, and `ResourceLink`, since only the user identity needs to anticipate Identity's key type.
 
 ### Schema
+Only the Identity schema is implemented. `Project`, `Step`, `Material`, `ResourceLink`, and their constraints below are planned.
+
 - **ApplicationUser** (`AspNetUsers`, via `IdentityUser`): `Id` (string, PK), `Email`, `UserName`, plus the standard Identity columns (unused pre-auth).
 - **Project**: `Id` (int, PK), `UserId` (string, FK -> ApplicationUser), `Name`, `Description`, `Category`, `Status` (enum: NotStarted, InProgress, OnHold, Completed), `CreatedAt`, `UpdatedAt`.
 - **Step**: `Id` (int, PK), `ProjectId` (int, FK -> Project), `Position` (int, defines step order), `Title`, `Description`, `IsCompleted` (bool), `CreatedAt`.
@@ -159,6 +163,8 @@ erDiagram
 ```
 
 ## API Design
+The implemented application endpoint is `GET /health`, returning a static healthy response; it does not check the database. Swagger UI and its OpenAPI document are available in Development. All resource routes below are planned.
+
 REST-ish resource routes, nested under the owning project where that reflects the data model:
 
 - `GET /api/projects?search=&category=&status=` — list the current user's projects, filterable by name search, category, and status.
@@ -171,20 +177,22 @@ REST-ish resource routes, nested under the owning project where that reflects th
 
 Every route resolves the current user via `ICurrentUser` and every query/command in the service layer filters or checks ownership by that user's Id; a project (or its steps/materials/links) that belongs to a different user is treated as not found. Controllers accept and return DTOs, never EF entities directly, so the wire format can evolve independently of the schema.
 
-There is no authentication middleware yet; all requests act as the seeded default user. The `ICurrentUser` resolution is intentionally the only thing that changes *within the service and controller layer* when the auth phase begins; the auth phase as a whole also adds Identity configuration, middleware, and endpoints/UI (see "Current User & Future Authentication" above).
+There is no authentication middleware yet. In Development, services that resolve `ICurrentUser` receive the seeded user ID; the health endpoint does not resolve a user. No `ICurrentUser` is registered outside Development. The `ICurrentUser` resolution is intentionally the only thing that changes *within the service and controller layer* when the auth phase begins; the auth phase as a whole also adds Identity configuration, middleware, and endpoints/UI (see "Current User & Future Authentication" above).
 
 ## Infrastructure & Deployment
 
-**Local development**: `docker-compose.yml` at the repo root runs the API and PostgreSQL. The frontend runs via its own dev server against the containerized API (frontend build tooling choice, e.g. Vite, is still open). EF Core migrations are applied automatically on API startup in Development.
+**Local development (implemented)**: root `docker-compose.yml` runs PostgreSQL 16 with persistent storage. The API runs separately on the host. Its connection string is supplied through the process environment; ASP.NET Core does not automatically load `.env`. Migrations are applied manually before starting the API in Development, where user seeding requires the Identity schema.
 
-**Production (Render)**:
-- API: a Render Web Service built from `backend/DiyPlanner.Api/Dockerfile`.
-- Frontend: a Render Static Site built from the frontend's production build output.
-- Database: Render's managed PostgreSQL (free tier to start).
-- Migrations are applied automatically on API startup (`dbContext.Database.Migrate()`), which is a reasonable simplification for a single-instance, low-traffic portfolio deployment; it would not be the right call for a multi-instance production service.
-- Connection strings and `ASPNETCORE_ENVIRONMENT=Production` are set as environment variables in the Render dashboard, not committed to the repo.
+**Local development (planned)**: add an API Dockerfile and extend Compose to run the API alongside PostgreSQL. The planned React/Vite frontend uses its own development server. Automatic Development migration application is part of the original target design and has not been implemented.
 
-**CI/CD**: a GitHub Actions workflow runs on every push and pull request: restore, build, run the full xUnit suite (unit and integration; the `ubuntu-latest` runner has Docker available for Testcontainers). Render is connected directly to the GitHub repo and auto-deploys the API and frontend on push to `main`, so a green CI run is what gates merges, and Render's own auto-deploy handles the actual deployment step.
+**Production (Render, planned)**:
+- API: Render Web Service built from a future `backend/DiyPlanner.Api/Dockerfile`.
+- Frontend: Render Static Site built from the future frontend production output.
+- Database: Render managed PostgreSQL.
+- The target design applies migrations automatically on startup, a simplification for a single-instance, low-traffic portfolio deployment. This behavior is not implemented.
+- Connection strings and `ASPNETCORE_ENVIRONMENT=Production` will be supplied through deployment environment variables, not committed files. Development user seeding and current-user resolution are disabled outside Development.
+
+**CI/CD (planned)**: GitHub Actions will restore, build, and run the xUnit suite, including planned PostgreSQL integration tests using Testcontainers. Render auto-deployment from `main` and CI merge gating are not configured yet.
 
 ## Key Technical Decisions
 - **Controllers + service layer, no repository layer**: `DbContext` already is a Unit of Work/Repository; a separate repository layer would add ceremony without value at this project's size.

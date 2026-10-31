@@ -1,5 +1,5 @@
-<!-- Last updated: 2026-09-14 -->
-<!-- Last change: Split Step 2 into two steps (database foundation vs. seeded user/ICurrentUser); renumbered subsequent steps -->
+<!-- Last updated: 2026-10-30 -->
+<!-- Last change: Marked database foundation and development current-user implementation complete -->
 
 # DIY Project Planner - Implementation Roadmap
 
@@ -7,21 +7,21 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
 
 ## Steps
 
-- [ ] **Step 1: Repo scaffolding and local Postgres via Docker**
+- [x] **Step 1: Repo scaffolding and local Postgres via Docker**
   Create the solution structure: `backend/DiyPlanner.Api` (ASP.NET Core Web API project) and `frontend` (empty for now, scaffolded in Step 11). Add a root `docker-compose.yml` that runs PostgreSQL for local development. Add a `.gitignore` suited to .NET + Node. No application logic yet, just a runnable skeleton and a database to connect to.
 
   **Acceptance Criteria**:
   - **Given** the repo is freshly cloned, **When** `docker compose up` is run, **Then** a PostgreSQL container starts and is reachable on the configured port.
   - **Given** the API project, **When** it is run locally, **Then** it starts and responds on a basic health-check endpoint (e.g. `GET /health`).
 
-- [ ] **Step 2: EF Core, PostgreSQL, and Identity-compatible database foundation**
+- [x] **Step 2: EF Core, PostgreSQL, and Identity-compatible database foundation**
   Add EF Core and the Npgsql provider. Create `ApplicationUser : IdentityUser` and `AppDbContext : IdentityDbContext<ApplicationUser>`, configure the PostgreSQL connection, and create and apply the initial EF Core migration containing the Identity schema (`AspNetUsers` and friends). This step establishes the database foundation only; the seeded current-user abstraction is not implemented here.
 
   **Acceptance Criteria**:
   - **Given** a fresh PostgreSQL database, **When** the initial migration is applied, **Then** it succeeds and the database contains the expected Identity schema (`AspNetUsers` and related tables).
   - **Given** the API starts in Development, **When** it connects to PostgreSQL, **Then** the connection succeeds using the configured connection string.
 
-- [ ] **Step 3: Seeded user and ICurrentUser abstraction**
+- [x] **Step 3: Seeded user and ICurrentUser abstraction**
   Seed one temporary/default `ApplicationUser` row at startup with a fixed, well-known Id. Implement `ICurrentUser` and its `SeededCurrentUser` implementation, registered in DI. This is the foundation every later entity's ownership depends on.
   Architecture reference: "Current User & Future Authentication".
 

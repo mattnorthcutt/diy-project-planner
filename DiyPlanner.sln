@@ -7,6 +7,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "backend", "backend", "{8F15
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DiyPlanner.Api", "backend\DiyPlanner.Api\DiyPlanner.Api.csproj", "{5BD6C26D-5B4E-4074-B2A7-24B2DFB539AE}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DiyPlanner.Api.Tests", "backend\DiyPlanner.Api.Tests\DiyPlanner.Api.Tests.csproj", "{AACF7F1C-9C42-4D7A-B5A3-C166CAF21133}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -20,8 +22,13 @@ Global
 		{5BD6C26D-5B4E-4074-B2A7-24B2DFB539AE}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{5BD6C26D-5B4E-4074-B2A7-24B2DFB539AE}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{5BD6C26D-5B4E-4074-B2A7-24B2DFB539AE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AACF7F1C-9C42-4D7A-B5A3-C166CAF21133}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AACF7F1C-9C42-4D7A-B5A3-C166CAF21133}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AACF7F1C-9C42-4D7A-B5A3-C166CAF21133}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AACF7F1C-9C42-4D7A-B5A3-C166CAF21133}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{5BD6C26D-5B4E-4074-B2A7-24B2DFB539AE} = {8F158A8C-A2D4-4CD3-980C-040057140718}
+		{AACF7F1C-9C42-4D7A-B5A3-C166CAF21133} = {8F158A8C-A2D4-4CD3-980C-040057140718}
 	EndGlobalSection
 EndGlobal

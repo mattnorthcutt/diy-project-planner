@@ -1,6 +1,6 @@
 @DiyPlanner.Api_HostAddress = http://localhost:5094
 
-GET {{DiyPlanner.Api_HostAddress}}/weatherforecast/
+GET {{DiyPlanner.Api_HostAddress}}/health
 Accept: application/json
 
 ###
