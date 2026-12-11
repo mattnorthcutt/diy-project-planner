@@ -29,6 +29,7 @@ if (builder.Environment.IsDevelopment())
     builder.Services.AddScoped<ICurrentUser, SeededCurrentUser>();
     builder.Services.AddScoped<IProjectService, ProjectService>();
     builder.Services.AddScoped<IStepService, StepService>();
+    builder.Services.AddScoped<IMaterialService, MaterialService>();
     builder.Services.AddScoped<SeedData>();
 }
 
