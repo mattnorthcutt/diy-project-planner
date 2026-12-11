@@ -16,7 +16,7 @@ DIY plans often end up scattered across notes, shopping lists, browser tabs, and
 - Responsive workspace with dashboard filters, step progress, material purchase status and estimated versus actual cost totals.
 - Project- and step-level resource links with URL validation.
 
-Production deployment is pending provider setup and live verification.
+Deployment targets a $0 Render Free Docker service and a Neon Free database. Provider setup and public verification are pending.
 
 ## Technology stack
 
@@ -58,8 +58,7 @@ ASP.NET Core Identity stores accounts in PostgreSQL through `AppDbContext`. A sc
 flowchart LR
     Browser -->|HTTPS| Render[Render TLS edge]
     Render -->|Internal HTTP| App[ASP.NET Core serves React and API]
-    App -->|PostgreSQL TLS| Neon[(Neon PostgreSQL)]
-    App -->|Encrypted XML| Keys[(Persistent key disk)]
+    App -->|TLS: app data and encrypted key ring| Neon[(Neon Free PostgreSQL)]
 ```
 
 ### Database relationships
@@ -170,7 +169,7 @@ The solution tests public health and anonymous access and uses real Identity coo
 
 ## Testing and release workflow
 
-GitHub Actions runs Release builds and PostgreSQL-backed xUnit integration tests. Frontend CI runs type checking, linting, Vitest, a Vite build, and desktop and mobile Playwright scenarios. The frontend check also builds the Docker image, applies migrations to an empty PostgreSQL database over verified TLS, runs the browser scenarios through the HTTPS edge, and checks session and CSRF survival across an app restart.
+GitHub Actions runs Release builds and PostgreSQL-backed xUnit integration tests. Frontend CI runs type checking, linting, Vitest, a Vite build, and desktop and mobile Playwright scenarios. The frontend check also builds the Docker image, applies migrations to an empty PostgreSQL database over verified TLS, runs the browser scenarios through the HTTPS edge, and checks session and CSRF survival across full container replacement under Render Free resource caps.
 
 To reproduce the image checks, install the frontend's locked dependencies and Chromium and run the production verification script from the repository root.
 
@@ -183,7 +182,7 @@ Protected main requires a pull request and successful backend and frontend check
 
 ## Limitations and roadmap
 
-Accounts currently use handles and passwords, with no self-service recovery, MFA, or email verification. Core planning is private to each account. Project name search, collaboration, and data export are future work. See the [roadmap](dev-docs/ROADMAP.md).
+The free hosting tiers can sleep or suspend at usage limits. Accounts currently use handles and passwords, with no self-service recovery, MFA, or email verification. Core planning is private to each account. Project name search, collaboration, and data export are future work. See the [roadmap](dev-docs/ROADMAP.md).
 
 ## Project documentation
 
