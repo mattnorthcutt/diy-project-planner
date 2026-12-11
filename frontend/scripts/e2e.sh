@@ -34,8 +34,9 @@ export Logging__LogLevel__Default=Warning
 
 cd "$repo"
 dotnet tool restore
-dotnet ef database update --project backend/DiyPlanner.Api
-dotnet backend/DiyPlanner.Api/bin/Debug/net10.0/DiyPlanner.Api.dll >"$staging/api.log" 2>&1 &
+dotnet build backend/DiyPlanner.Api --configuration Release
+dotnet ef database update --project backend/DiyPlanner.Api --configuration Release --no-build
+dotnet backend/DiyPlanner.Api/bin/Release/net10.0/DiyPlanner.Api.dll >"$staging/api.log" 2>&1 &
 api_pid=$!
 cd "$frontend_dir"
 node node_modules/vite/bin/vite.js >"$staging/vite.log" 2>&1 &
