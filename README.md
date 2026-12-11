@@ -138,7 +138,7 @@ The solution tests public health and anonymous access and uses real Identity coo
 
 ## Development progress
 
-The planning backend is integrated. Cookie authentication and backend CI are integrated. Production setup and future enhancements remain on the [roadmap](dev-docs/ROADMAP.md).
+The authenticated backend and React frontend are implemented. Production setup and future enhancements remain on the [roadmap](dev-docs/ROADMAP.md).
 
 ## Project documentation
 
