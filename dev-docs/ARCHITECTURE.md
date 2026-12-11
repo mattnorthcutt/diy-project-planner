@@ -1,46 +1,24 @@
-<!-- Last updated: 2026-12-09 -->
-<!-- Last change: Documented the implemented planning API and PostgreSQL integration tests -->
+<!-- Last updated: 2026-12-10 -->
+<!-- Last change: Documented Identity, ownership, CSRF, and deployment topology -->
 
 # DIY Project Planner - Technical Architecture
 
 ## System Overview
-The implemented system is a .NET 8 ASP.NET Core API with `GET /health`, Development Swagger, PostgreSQL via EF Core/Npgsql, and the Identity and planning schemas applied to the local development database. Identity Core services use EF stores. In Development only, startup seeds a passwordless user and scoped `ICurrentUser` resolves that user's fixed ID. Registration, login, and authentication middleware are not implemented. Project, Step, Material, ResourceLink, and summary endpoints are available in Development. The HTTP suite verifies API behavior against disposable PostgreSQL. Outside Development, only the health controller is routable.
+The API runs on ASP.NET Core with PostgreSQL, EF Core, and ASP.NET Core Identity. Planning endpoints run in every environment and require an authenticated caller. The health endpoint is public. Development exposes Swagger, and the PostgreSQL-backed HTTP suite runs against the production application configuration.
 
-Docker Compose currently runs PostgreSQL only; the API runs on the host. Migrations are applied explicitly with `dotnet ef database update`, not automatically on startup. Frontend, CI, and deployment are planned.
-
-The diagram and component descriptions below describe the target architecture: a React SPA calling thin controllers and entity services backed by PostgreSQL, with no repository layer. API containerization, Render hosting, and GitHub Actions remain planned.
+Docker Compose runs PostgreSQL while the API runs on the host. Apply migrations explicitly with `dotnet ef database update`. The deployment diagram shows the planned same-origin ingress and the implemented API and database.
 
 ```mermaid
-graph TD
-    subgraph Client
-        A[React SPA]
-    end
-
-    subgraph API["ASP.NET Core Web API"]
-        B1[Controllers]
-        B2[Services]
-        B3[AppDbContext - EF Core]
-        B1 --> B2 --> B3
-    end
-
-    DB[(PostgreSQL)]
-    A -->|HTTPS / JSON| B1
-    B3 --> DB
-
-    subgraph CI/CD
-        GH[GitHub Actions: build + xUnit tests]
-    end
-
-    subgraph Render
-        RA[Web Service: API]
-        RF[Static Site: Frontend]
-        RD[(Managed PostgreSQL)]
-    end
-
-    GH -->|status checks gate merge to main| GH2[main branch]
-    GH2 -->|auto-deploy on push| RA
-    GH2 -->|auto-deploy on push| RF
-    RA --> RD
+flowchart LR
+    Browser["Browser and React SPA (planned)"]
+    Ingress["Same-origin HTTPS ingress (planned)"]
+    Assets["React assets (planned)"]
+    Api["ASP.NET Core API and Identity"]
+    Db[("Private PostgreSQL")]
+    Browser --> Ingress
+    Ingress -->|Page and assets| Assets
+    Ingress -->|/api requests and cookies| Api
+    Api --> Db
 ```
 
 ## Component Breakdown
@@ -49,7 +27,7 @@ graph TD
 - **Controllers**: handle HTTP concerns only (routing, model binding, status codes). They call into services and translate results/exceptions into `ActionResult`s; no EF Core or business logic lives here.
 - **Services**: hold all business logic (ownership checks, cost aggregation, progress derivation, step reordering, resource-link parent validation). Each major entity has a corresponding service interface (`IProjectService`, `IStepService`, `IMaterialService`, `IResourceLinkService`).
 - **AppDbContext (EF Core)**: the only component that talks to PostgreSQL. There is deliberately no repository layer on top of it: `DbContext` already implements the Unit of Work/Repository patterns, so an additional repository abstraction would mostly rename EF Core calls without adding real value at this project's size.
-- **ICurrentUser**: a small abstraction (`string UserId { get; }`) that every service depends on instead of reading a user ID from anywhere directly. See "Current User & Future Authentication" below.
+- **ICurrentUser**: a small abstraction (`string UserId { get; }`) that every service depends on instead of reading a user ID from anywhere directly. See "Authentication and Current User" below.
 
 ## Project API
 
@@ -64,38 +42,23 @@ graph TD
 
 - List filters use optional status and exact category equality after trimming the query category. Filtering composes with ownership and orders by `CreatedAt DESC, Id DESC`. JSON statuses are integers from 0 through 3. The query also accepts enum names.
 - `[ApiController]` returns 400 for invalid inputs. Requests validate required text, length and status. The JSON write DTOs reject unknown properties, including ownership and timestamps. Creation defaults to `NotStarted`; PUT requires all required fields and clears description when omitted or null. PATCH takes only status.
-- In Development, scoped `ProjectService` uses scoped `AppDbContext` and `ICurrentUser`. The list and detail queries use no-tracking projections. Write lookups load a tracked project using both owner and ID. Missing and foreign projects produce 404. A delete leaves child cleanup to the database cascades.
+- Scoped `ProjectService` uses scoped `AppDbContext` and `ICurrentUser`. The list and detail queries use no-tracking projections. Write lookups load a tracked project using both owner and ID. Missing and foreign projects produce 404. A delete leaves child cleanup to the database cascades.
 - The service supplies UTC timestamps on insert and refreshes `UpdatedAt` on PUT and PATCH. `CreatedAt` and ownership are established at creation.
-- Project routes are suppressed outside Development until authenticated caller resolution is implemented. The existing Development-only checks in both the seeded current-user service and the seeder still apply.
+- The fallback authorization policy protects planning routes. Explicitly public routes are health, CSRF bootstrap, registration, and login.
 
 ## Data Model
 
-### Current User & Future Authentication
-`ApplicationUser : IdentityUser` is defined now, and `AppDbContext : IdentityDbContext<ApplicationUser>` from the start, even though registration, login, authentication middleware, and the user-facing auth flow are deferred to a later phase. In Development only, one passwordless `ApplicationUser` row is seeded at startup with a fixed, well-known Id using `UserManager`. Existing rows with that Id are preserved. `ICurrentUser` and the seeder are registered only in Development, and both implementations reject other environments. Production has no seeded-user fallback; authenticated user resolution remains a later phase. The following examples illustrate the current-user contract:
+### Authentication and current user
 
-```csharp
-public interface ICurrentUser
-{
-    string UserId { get; }
-}
+`ApplicationUser` and `AppDbContext` use the existing Identity schema. Identity stores salted password hashes and normalizes handles; the unique index arbitrates concurrent duplicate registration attempts. No email, full name, or verification data is collected. Five failed passwords trigger a 15-minute account lockout. The API responds generically to failed login attempts. Registration and login share a per-instance concurrency limit to cap credential work.
 
-// MVP implementation: always returns the seeded user's Id.
-public class SeededCurrentUser : ICurrentUser
-{
-    public string UserId => SeedData.DefaultUserId; // a fixed, well-known GUID string
-}
+`ClaimsCurrentUser` reads `ClaimTypes.NameIdentifier` from the authenticated principal. Planning services continue to depend on `ICurrentUser`. Project writes use the claim when assigning an owner, and child resources are authorized through their project. A request for another owner's resource returns 404. Existing data and the legacy passwordless account stay in the database under their original IDs.
 
-// Later (auth phase): registered via DI once auth middleware/config is in place.
-public class HttpContextCurrentUser : ICurrentUser
-{
-    public string UserId => _httpContextAccessor.HttpContext!.User
-        .FindFirstValue(ClaimTypes.NameIdentifier)!;
-}
-```
+The session is a browser-session cookie whose ticket expires after one hour on the server. It uses the `__Host-` prefix, Secure, HttpOnly, SameSite=Strict, path `/`, and no domain attribute. The API validates the Identity security stamp each time it authenticates a cookie. Logout rotates the persisted stamp before clearing the client cookie, so copied tickets and all other sessions for that account are invalidated. This trades a database lookup per authenticated request and account-wide logout for immediate revocation without a new session table.
 
-Controllers and services depend only on `ICurrentUser`, never on a literal ID or on `HttpContext` directly, so the service-layer ownership logic itself does not need to change when the auth phase begins. Swapping the DI registration from `SeededCurrentUser` to `HttpContextCurrentUser` in `Program.cs` is how the current user is resolved post-auth, but it is not the only change the auth phase requires: that phase also adds ASP.NET Core Identity configuration, authentication/authorization middleware, registration/login endpoints and UI, and the `HttpContextCurrentUser` implementation itself.
+The API issues an ASP.NET Core antiforgery cookie and returns the corresponding request token as JSON. The global authorization filter checks unsafe controller methods, including login and registration. The frontend refreshes the token after authentication state changes. The browser uses relative URLs under one HTTPS origin. That setup avoids a cross-origin credential policy and dependence on cross-site cookie support. The tradeoff is routing frontend assets and API requests through a common host. An independently hosted UI can still sit behind the common gateway.
 
-**Trade-off**: adopting the Identity schema (`AspNetUsers` and friends) now means the `Users` table carries several columns (`PasswordHash`, `SecurityStamp`, `PhoneNumber`, lockout fields, etc.) that are unused until the auth phase. That cost is accepted deliberately to avoid a schema rework and a rewrite of every `UserId` foreign key and ownership query when Identity is wired up later, since `ApplicationUser.Id` (a `string`, Identity's default key type) is the type that `Project.UserId` references. Primary keys are otherwise kept as `int` for `Project`, `Step`, `Material`, and `ResourceLink`, since only the user identity needs to anticipate Identity's key type.
+Alternative bearer tokens would change the frontend's token storage, refresh, and revocation responsibilities. Cross-origin credentialed cookies require an explicit origin allowlist and additional browser and proxy verification. Neither is part of the current integration contract.
 
 ### Database schema
 
@@ -387,31 +350,22 @@ The [planning API reference](API.md) lists the implemented routes and request co
 
 Every planning route resolves the current user via `ICurrentUser` and every query/command in the service layer filters or checks ownership by that user's Id; a project (or its steps/materials/links) that belongs to a different user is treated as not found. Controllers accept and return DTOs, never EF entities directly, so the wire format can evolve independently of the schema.
 
-There is no authentication middleware yet. In Development, services that resolve `ICurrentUser` receive the seeded user ID; the health endpoint does not resolve a user. No `ICurrentUser` is registered outside Development. The `ICurrentUser` resolution is intentionally the only thing that changes *within the service and controller layer* when the auth phase begins; the auth phase as a whole also adds Identity configuration, middleware, and endpoints/UI (see "Current User & Future Authentication" above).
+## Infrastructure and deployment
 
-## Infrastructure & Deployment
-
-**Local development (implemented)**: root `docker-compose.yml` runs PostgreSQL 16 with persistent storage. The API runs separately on the host. Its connection string is supplied through the process environment; ASP.NET Core does not automatically load `.env`. Migrations are applied manually before starting the API in Development, where user seeding requires the Identity schema.
-
-**Local development (planned)**: add an API Dockerfile and extend Compose to run the API alongside PostgreSQL. The planned React/Vite frontend uses its own development server. Automatic Development migration application is part of the original target design and has not been implemented.
-
-**Production (Render, planned)**:
-- API: Render Web Service built from a future `backend/DiyPlanner.Api/Dockerfile`.
-- Frontend: Render Static Site built from the future frontend production output.
-- Database: Render managed PostgreSQL.
-- The target design applies migrations automatically on startup, a simplification for a single-instance, low-traffic portfolio deployment. This behavior is not implemented.
-- Connection strings and `ASPNETCORE_ENVIRONMENT=Production` will be supplied through deployment environment variables, not committed files. Development user seeding and current-user resolution are disabled outside Development.
-
-**CI/CD (planned)**: GitHub Actions will restore, build, and run the xUnit suite, including the PostgreSQL integration tests with a disposable database server. Render auto-deployment from `main` and CI merge gating are not configured yet.
+- Compose publishes PostgreSQL on `127.0.0.1:15432` and stores the cluster on the `postgres_data` volume. The host-run API uses the ignored local environment file after exporting it, and explicitly applied migrations.
+- For the planned same-origin HTTPS gateway, route `/api/*` and optionally `/health` to ASP.NET Core. Serve the SPA assets and fallback routes on the same public scheme, host, and port. Preserve request cookies, `Set-Cookie`, the CSRF header, and no-store responses. For TLS termination before Kestrel, either use HTTPS to the upstream or configure forwarded headers and explicit trusted proxies before redirect and authentication middleware. Verify HTTPS detection against the actual hosting setup.
+- Give the API private database connectivity and managed credentials. Persist ASP.NET Core Data Protection keys across restarts and share the protected key ring between replicas of the same application. Configure and verify the key store, TLS, and database migration procedure as part of deployment.
+- Upgrade the runtime before public deployment. [.NET 8 support ended November 10, 2026](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core). GitHub Actions verification and hosted deployment are tracked separately.
+- Account recovery, email verification, and per-device session controls are future features. The edge can add IP-aware abuse limits to complement database-backed account lockout and the per-instance credential concurrency limit.
 
 ## Key Technical Decisions
 - **Controllers + service layer, no repository layer**: `DbContext` already is a Unit of Work/Repository; a separate repository layer would add ceremony without value at this project's size.
-- **`ApplicationUser : IdentityUser` and Identity-compatible schema from day one**, with a seeded default user resolved through `ICurrentUser`: accepts unused Identity columns pre-auth in exchange for no `UserId`-type rework and no hard-coded user IDs anywhere in business logic.
+- **Identity-compatible ownership** keeps the existing user foreign key and scopes all planning queries using the authenticated subject.
 - **Mixed primary key strategy**: `string` (Identity's default) for `ApplicationUser`, `int` for every other entity. Only the identity type needs to anticipate the auth phase.
 - **Resource link parent validation** uses a database check constraint. The API assigns a single parent from the route and rejects parent IDs in request bodies.
 - **Step position uniqueness** is enforced by the database. The service returns 409 when a requested position is occupied.
 - **Integration tests use a real, disposable PostgreSQL database**: InMemory doesn't enforce relational integrity (check constraints, cascades, unique indexes), which would let real bugs pass silently.
-- **Render for hosting**: matches this project's complexity, a Dockerized API, a static frontend, and managed Postgres, all deployed from one GitHub-connected dashboard, appropriate for a solo, low-traffic portfolio app.
+- **Same-origin ingress** lets separately built React assets and the API share one browser origin. The hosting provider and ingress layout remain deployment decisions.
 
 ## Project Conventions
 
@@ -419,8 +373,8 @@ There is no authentication middleware yet. In Development, services that resolve
 Keep controllers thin; all business logic lives in services. Do not introduce a repository layer over EF Core. Prefer the simplest structure that satisfies the current requirements; do not add abstractions (e.g., CQRS, MediatR, generic repositories) speculatively.
 
 ### Testing
-- **Unit tests (xUnit)**: pure business rules and calculations that don't need a database, e.g., cost aggregation (estimated/actual totals), progress derivation (completed vs. total steps), `ResourceLink` parent validation logic, step-position reordering logic.
-- **Integration tests (xUnit + `WebApplicationFactory` + PostgreSQL)** exercise real HTTP requests through the app pipeline and EF Core. Set `DIYPLANNER_TEST_POSTGRES` to a disposable PostgreSQL server connection string with permission to create and drop databases. The fixture replaces the database name with a generated one, applies the real migrations, and drops the generated database at teardown. It substitutes a test-only `ICurrentUser` and creates separate Identity users to exercise ownership. Without the variable, PostgreSQL tests report skips. The production route test and current-user unit tests run without PostgreSQL.
+- **HTTP tests** verify that health is public, anonymous planning calls return 401, and legacy identity headers have no effect in Development or Production.
+- **PostgreSQL integration tests** run the production application pipeline through `WebApplicationFactory`. The fixture registers users through the API and uses real cookies and CSRF tokens. Set `DIYPLANNER_TEST_POSTGRES` to a disposable PostgreSQL server connection with permission to create and drop databases. The fixture generates a unique database name, applies migrations, and drops the database at teardown. Without the variable, database tests report skips.
 
 To run the full suite with a local disposable PostgreSQL 16 instance:
 
