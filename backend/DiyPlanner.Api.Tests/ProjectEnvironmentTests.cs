@@ -9,6 +9,7 @@ public sealed class ProjectEnvironmentTests
 {
     [Theory]
     [InlineData("/api/projects")]
+    [InlineData("/api/projects/1/summary")]
     [InlineData("/api/projects/1/steps")]
     [InlineData("/api/projects/1/steps/progress")]
     [InlineData("/api/projects/1/materials")]
@@ -26,7 +27,9 @@ public sealed class ProjectEnvironmentTests
 
         using var health = await client.GetAsync("/health");
         using var projects = await client.GetAsync(route);
+        using var write = await client.PostAsync(route, null);
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, projects.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, write.StatusCode);
     }
 }

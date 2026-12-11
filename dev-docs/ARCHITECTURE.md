@@ -1,12 +1,12 @@
 <!-- Last updated: 2026-12-09 -->
-<!-- Last change: Documented Project CRUD and its PostgreSQL-backed tests -->
+<!-- Last change: Documented the implemented planning API and PostgreSQL integration tests -->
 
 # DIY Project Planner - Technical Architecture
 
 ## System Overview
-The implemented system is a .NET 8 ASP.NET Core API with `GET /health`, Development Swagger, PostgreSQL via EF Core/Npgsql, and the Identity and planning schemas applied to the local development database. Identity Core services use EF stores. In Development only, startup seeds a passwordless user and scoped `ICurrentUser` resolves that user's fixed ID. Registration, login, and authentication middleware are not implemented. Project CRUD is available in Development. Unit tests cover the current-user contract and the HTTP suite exercises Project behavior with a disposable PostgreSQL database.
+The implemented system is a .NET 8 ASP.NET Core API with `GET /health`, Development Swagger, PostgreSQL via EF Core/Npgsql, and the Identity and planning schemas applied to the local development database. Identity Core services use EF stores. In Development only, startup seeds a passwordless user and scoped `ICurrentUser` resolves that user's fixed ID. Registration, login, and authentication middleware are not implemented. Project, Step, Material, ResourceLink, and summary endpoints are available in Development. The HTTP suite verifies API behavior against disposable PostgreSQL. Outside Development, only the health controller is routable.
 
-Docker Compose currently runs PostgreSQL only; the API runs on the host. Migrations are applied explicitly with `dotnet ef database update`, not automatically on startup. Frontend, CI, deployment, and the Step, Material, and ResourceLink APIs are planned.
+Docker Compose currently runs PostgreSQL only; the API runs on the host. Migrations are applied explicitly with `dotnet ef database update`, not automatically on startup. Frontend, CI, and deployment are planned.
 
 The diagram and component descriptions below describe the target architecture: a React SPA calling thin controllers and entity services backed by PostgreSQL, with no repository layer. API containerization, Render hosting, and GitHub Actions remain planned.
 
@@ -104,7 +104,7 @@ The `AddProjectPlanningSchema` migration adds four planning tables to the existi
 #### Relationships and integrity
 
 - Each project has one Identity owner. The required foreign key restricts user deletion while the user still owns projects. Steps and materials each have one project and cascade on project deletion.
-- Each resource link belongs to one project or one step. Both foreign keys are individually nullable and `CK_ResourceLink_ExactlyOneParent` requires exactly one to be populated. Deleting either parent cascades to its links. Project deletion also reaches step links through the steps. Ownership follows the parent chain to the project's user. Project CRUD checks ownership in its query. The child APIs will use the parent relationship to enforce the same rule.
+- Each resource link belongs to one project or one step. Both foreign keys are individually nullable and `CK_ResourceLink_ExactlyOneParent` requires exactly one to be populated. Deleting either parent cascades to its links. Project deletion also reaches step links through the steps. Ownership follows the parent chain to the project's user. Project CRUD filters by owner. Child APIs enforce the same rule through the parent relationship and include every parent ID supplied by the route.
 - EF navigations expose `ApplicationUser.Projects`, `Project.User`, `Project.Steps`, `Project.Materials`, `Project.ResourceLinks`, `Step.Project`, `Step.ResourceLinks`, `Material.Project`, `ResourceLink.Project`, and `ResourceLink.Step`. The project’s link collection contains direct links. Step links are available through each step.
 - Identity cascades user deletion to user claims, logins, role memberships, and tokens. Role deletion cascades to role claims and memberships. The user–role join is the schema’s many-to-many relationship.
 - Project indexes on `(UserId, Category)` and `(UserId, Status)` support owner-scoped filtering and owner-only lookups. The unique `(ProjectId, Position)` index also supports loading steps in order. Materials and resource links have an index on each parent FK. Identity keeps its unique normalized user and role name indexes, its nonunique normalized email index, and its existing FK indexes.
@@ -112,11 +112,11 @@ The `AddProjectPlanningSchema` migration adds four planning tables to the existi
 #### Schema design decisions
 
 - Category stays free-form text. Owner-scoped name substring search is planned for the API layer, with no dedicated search index in this migration.
-- Step positions must be positive and unique within a project. The future service will keep them contiguous and reorder them transactionally using collision-free intermediate positions because PostgreSQL checks the unique index during updates.
-- Quantities are positive and monetary amounts can be zero. Numeric checks reject PostgreSQL’s `NaN` value. Costs represent line totals and future project aggregates will sum these amounts, excluding unknown actual costs. Purchase status and the availability of an actual cost are independent.
+- Step positions must be positive and unique within a project. The service returns positions in order and translates the named uniqueness violation to HTTP 409. Positions may have gaps after a move or deletion. Contiguous bulk reordering remains a separate feature.
+- Quantities are positive and monetary amounts can be zero. Numeric checks reject PostgreSQL’s `NaN` value. Costs represent line totals. SQL aggregates sum the stored amounts and exclude unknown actual costs. Purchase status and the availability of an actual cost are independent.
 - Required human-entered text rejects whitespace-only values. URL syntax and scheme validation belong at the API layer.
 - Timestamps use PostgreSQL `timestamp with time zone` and C# `DateTimeOffset`. Supply offset-zero values when writing explicitly. `CURRENT_TIMESTAMP` supplies insert defaults and `UpdatedAt` requires an explicit write on edits.
-- Progress and project cost totals will be derived from stored steps and material lines. Keys, text lengths, numeric ranges, and one-parent rules live in the database. Ownership filtering, URL validation, aggregation, and reorder behavior belong to the planned services.
+- Progress and project cost totals are derived from stored steps and material lines. Keys, text lengths, numeric ranges, and one-parent rules live in the database. Services filter by ownership and validate route parents. Request DTOs validate field shape, numeric precision, and URL scheme.
 
 #### Table and column reference
 
@@ -383,19 +383,9 @@ erDiagram
 ```
 
 ## API Design
-The implemented application endpoint is `GET /health`, returning a static healthy response; it does not check the database. Swagger UI and its OpenAPI document are available in Development. All resource routes below are planned.
+The [planning API reference](API.md) lists the implemented routes and request contracts. `GET /health` returns a static health response. Swagger UI and its OpenAPI document are available in Development.
 
-REST-ish resource routes, nested under the owning project where that reflects the data model:
-
-- `GET /api/projects?search=&category=&status=` — list the current user's projects, filterable by name search, category, and status.
-- `GET /api/projects/{id}`, `POST /api/projects`, `PUT /api/projects/{id}`, `DELETE /api/projects/{id}`
-- `GET/POST /api/projects/{projectId}/steps`, `PUT/DELETE /api/projects/{projectId}/steps/{stepId}`
-- `GET/POST /api/projects/{projectId}/materials`, `PUT/DELETE /api/projects/{projectId}/materials/{materialId}`
-- `GET/POST /api/projects/{projectId}/links` (project-level resource links)
-- `GET/POST /api/projects/{projectId}/steps/{stepId}/links` (step-level resource links)
-- `PUT/DELETE /api/links/{linkId}` (shared update/delete path, since a link's parent doesn't change)
-
-Every route resolves the current user via `ICurrentUser` and every query/command in the service layer filters or checks ownership by that user's Id; a project (or its steps/materials/links) that belongs to a different user is treated as not found. Controllers accept and return DTOs, never EF entities directly, so the wire format can evolve independently of the schema.
+Every planning route resolves the current user via `ICurrentUser` and every query/command in the service layer filters or checks ownership by that user's Id; a project (or its steps/materials/links) that belongs to a different user is treated as not found. Controllers accept and return DTOs, never EF entities directly, so the wire format can evolve independently of the schema.
 
 There is no authentication middleware yet. In Development, services that resolve `ICurrentUser` receive the seeded user ID; the health endpoint does not resolve a user. No `ICurrentUser` is registered outside Development. The `ICurrentUser` resolution is intentionally the only thing that changes *within the service and controller layer* when the auth phase begins; the auth phase as a whole also adds Identity configuration, middleware, and endpoints/UI (see "Current User & Future Authentication" above).
 
@@ -418,8 +408,8 @@ There is no authentication middleware yet. In Development, services that resolve
 - **Controllers + service layer, no repository layer**: `DbContext` already is a Unit of Work/Repository; a separate repository layer would add ceremony without value at this project's size.
 - **`ApplicationUser : IdentityUser` and Identity-compatible schema from day one**, with a seeded default user resolved through `ICurrentUser`: accepts unused Identity columns pre-auth in exchange for no `UserId`-type rework and no hard-coded user IDs anywhere in business logic.
 - **Mixed primary key strategy**: `string` (Identity's default) for `ApplicationUser`, `int` for every other entity. Only the identity type needs to anticipate the auth phase.
-- **Resource link parent validation** uses a database check constraint. Planned service validation will translate invalid input into a clear client error.
-- **Step position uniqueness** is enforced by the database. The planned service will keep positions contiguous.
+- **Resource link parent validation** uses a database check constraint. The API assigns a single parent from the route and rejects parent IDs in request bodies.
+- **Step position uniqueness** is enforced by the database. The service returns 409 when a requested position is occupied.
 - **Integration tests use a real, disposable PostgreSQL database**: InMemory doesn't enforce relational integrity (check constraints, cascades, unique indexes), which would let real bugs pass silently.
 - **Render for hosting**: matches this project's complexity, a Dockerized API, a static frontend, and managed Postgres, all deployed from one GitHub-connected dashboard, appropriate for a solo, low-traffic portfolio app.
 

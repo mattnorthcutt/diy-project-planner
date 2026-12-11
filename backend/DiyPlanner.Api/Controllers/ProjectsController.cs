@@ -22,6 +22,13 @@ public sealed class ProjectsController(IProjectService projects) : ControllerBas
         return project is null ? NotFound() : Ok(project);
     }
 
+    [HttpGet("{id:int}/summary")]
+    public async Task<ActionResult<ProjectSummaryDto>> GetSummary(int id, CancellationToken cancellationToken)
+    {
+        var summary = await projects.GetSummaryAsync(id, cancellationToken);
+        return summary is null ? NotFound() : Ok(summary);
+    }
+
     [HttpPost]
     public async Task<ActionResult<ProjectDetailDto>> Create(
         CreateProjectDto request, CancellationToken cancellationToken)
