@@ -22,8 +22,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0.16 AS runtime
 WORKDIR /app
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_HTTP_PORTS=8080 \
-    ProductionDeployment__Enabled=true \
-    ProductionDeployment__KeyDirectory=/var/lib/diyplanner/keys
+    ProductionDeployment__Enabled=true
 COPY --from=build /publish/ ./
 COPY --from=build /release/migrations.sql /release/migrations.sql
 USER $APP_UID

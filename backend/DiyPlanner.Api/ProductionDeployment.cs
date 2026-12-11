@@ -1,5 +1,7 @@
 using System.Security.Cryptography.X509Certificates;
+using DiyPlanner.Api.Data;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Npgsql;
 
 namespace DiyPlanner.Api;
@@ -34,32 +36,18 @@ internal static class ProductionDeployment
             throw new InvalidOperationException("Production PostgreSQL requires SSL Mode=VerifyFull.");
         }
 
-        var directory = new DirectoryInfo(Required(configuration, "KeyDirectory"));
-        if (!directory.Exists)
-        {
-            throw new InvalidOperationException("Mount the persistent Data Protection key directory before starting.");
-        }
-
-        // Probe write access as the runtime UID. The file is removed when the handle closes.
-        using (File.Create(Path.Combine(directory.FullName, Guid.NewGuid().ToString("N")),
-                   1, FileOptions.DeleteOnClose))
-        {
-        }
-
-        var certificate = X509CertificateLoader.LoadPkcs12(
-            Convert.FromBase64String(Required(configuration, "KeyCertificateBase64")),
-            Required(configuration, "KeyCertificatePassword"),
-            X509KeyStorageFlags.EphemeralKeySet);
-        using var publicKey = certificate.GetRSAPublicKey();
-        if (!certificate.HasPrivateKey || publicKey is null)
-        {
-            throw new InvalidOperationException("Data Protection requires an RSA certificate with its private key.");
-        }
-
-        builder.Services.AddDataProtection()
+        var certificate = LoadCertificate(configuration, "KeyCertificate");
+        var dataProtection = builder.Services.AddDataProtection()
             .SetApplicationName("DiyProjectPlanner")
-            .PersistKeysToFileSystem(directory)
+            .PersistKeysToDbContext<AppDbContext>()
             .ProtectKeysWithCertificate(certificate);
+
+        if (configuration["ProductionDeployment:PreviousKeyCertificateBase64"] is not null ||
+            configuration["ProductionDeployment:PreviousKeyCertificatePassword"] is not null)
+        {
+            var previousCertificate = LoadCertificate(configuration, "PreviousKeyCertificate");
+            dataProtection.UnprotectKeysWithAnyCertificate(certificate, previousCertificate);
+        }
 
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(20));
         builder.Services.AddProblemDetails();
@@ -102,6 +90,22 @@ internal static class ProductionDeployment
             headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'";
             await next(context);
         });
+    }
+
+    private static X509Certificate2 LoadCertificate(IConfiguration configuration, string prefix)
+    {
+        var certificate = X509CertificateLoader.LoadPkcs12(
+            Convert.FromBase64String(Required(configuration, $"{prefix}Base64")),
+            Required(configuration, $"{prefix}Password"),
+            X509KeyStorageFlags.EphemeralKeySet);
+        using var publicKey = certificate.GetRSAPublicKey();
+        if (!certificate.HasPrivateKey || publicKey is null)
+        {
+            certificate.Dispose();
+            throw new InvalidOperationException("Data Protection requires an RSA certificate with its private key.");
+        }
+
+        return certificate;
     }
 
     private static string Required(IConfiguration configuration, string key) =>
