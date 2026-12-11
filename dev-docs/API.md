@@ -18,6 +18,12 @@ PATCH `/{id}/completion` accepts `{ "isCompleted": true }`. GET `/progress` retu
 
 PATCH `/{id}/purchase` accepts `{ "isPurchased": true }`. GET `/totals` returns `estimatedTotal` and `actualTotal` across all material lines. Unknown actual costs are excluded. An empty project returns zero for both.
 
+## Resource links
+
+`/api/projects/{projectId}/resource-links` and `/api/projects/{projectId}/steps/{stepId}/resource-links` support GET and POST. Item routes add `/{id}` and support GET, PUT, and DELETE. POST and PUT accept a nonblank label of up to 200 characters and a well-formed absolute HTTP or HTTPS URL of up to 2,048 characters. The route determines the parent. Item responses contain `id`, `projectId`, `stepId`, `label`, and `url`, with exactly one of the parent IDs populated.
+
+Links are stored as text. The backend does not retrieve their contents. Step deletion removes its links, and project deletion removes both direct links and links associated with its steps.
+
 ## Status codes
 
 Successful writes return 201 with a Location header for creates, 200 for updates, and 204 for deletes. Invalid input returns 400. A missing or inaccessible parent or item returns 404.
