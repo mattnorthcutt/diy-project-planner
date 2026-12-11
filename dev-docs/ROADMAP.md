@@ -1,5 +1,5 @@
-<!-- Last updated: 2026-10-30 -->
-<!-- Last change: Marked database foundation and development current-user implementation complete -->
+<!-- Last updated: 2026-12-09 -->
+<!-- Last change: Completed Project CRUD and recorded the independent Step CRUD learning milestone -->
 
 # DIY Project Planner - Implementation Roadmap
 
@@ -29,17 +29,20 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   - **Given** a fresh database, **When** the API starts in Development, **Then** the seeded `ApplicationUser` row exists.
   - **Given** any service resolves `ICurrentUser`, **When** it reads `UserId`, **Then** it gets the seeded user's Id without any hard-coded literal in the service itself.
 
-- [ ] **Step 4: Project entity, service, and API**
-  Add the `Project` entity and migration, `ProjectDto`/`CreateProjectDto`/etc., `IProjectService`/`ProjectService` (CRUD, scoped to `ICurrentUser`), and `ProjectsController`. Establish the ownership-filtering pattern (a project belonging to another user is treated as not found) that every later entity will reuse. Write unit tests for service logic and integration tests (Testcontainers) for ownership filtering and the CRUD endpoints.
+- [x] **Planning schema for Steps 4–7**
+  Implemented `Project`, `Step`, `Material`, and `ResourceLink` in the EF Core model and generated `AddProjectPlanningSchema`. See the [database schema](ARCHITECTURE.md#database-schema) for the ERD and table reference. Verified the schema, data constraints, delete behavior, rollback, and reapplication on disposable PostgreSQL 16. Applied the verified migration to local `diyplanner` and confirmed that the existing Identity data and seeded user were preserved.
+
+- [x] **Step 4: Project service and API**
+  Implemented list/detail/create/update/status/delete with explicit DTOs, current-user scoping, category/status filtering, and stable newest-first ordering. PostgreSQL-backed HTTP tests cover validation, ordering, cross-user isolation, timestamps, and cascade deletion. Study this implementation before starting Step 5. Review and record the database and Project API as separate Git milestones.
 
   **Acceptance Criteria**:
   - **Given** a project is created, **When** `GET /api/projects/{id}` is called, **Then** the project's `Name`, `Description`, `Category`, and `Status` are returned.
   - **Given** a project owned by a different user, **When** it is requested, **Then** the API returns 404, not 403 or the project data.
   - **Given** a project is deleted, **When** it is requested again, **Then** the API returns 404.
 
-- [ ] **Step 5: Step entity, ordering, and completion**
-  Add the `Step` entity (with `Position` and `IsCompleted`), the `(ProjectId, Position)` unique index, migration, DTOs, `IStepService`/`StepService` (CRUD, completion toggle, and reordering that preserves the position invariant), and a nested `StepsController` under `/api/projects/{projectId}/steps`. Write unit tests for reordering logic and progress derivation, and integration tests that the unique constraint holds across insert/delete/reorder operations.
-  Architecture reference: Schema > `Step.Position` uniqueness.
+- [ ] **Step 5: Step API, ordering, and completion**
+  Independently implement Step CRUD using Project CRUD as the reference. Add step DTOs, `IStepService`/`StepService` (CRUD, completion toggle, and reordering that preserves the position invariant), and a nested `StepsController` under `/api/projects/{projectId}/steps`. Write unit tests for reordering logic and progress derivation, and integration tests that the unique constraint holds across insert/delete/reorder operations.
+  Architecture reference: Database schema > `Step.Position` uniqueness.
 
   **Acceptance Criteria**:
   - **Given** a project with 3 steps, **When** a step is marked complete, **Then** the project's derived progress reflects "1 of 3 steps done" without any manually-set progress field.
@@ -47,22 +50,22 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   - **Given** a step is deleted from the middle of the order, **When** the remaining steps are listed, **Then** their positions are still contiguous starting from 1.
 
 - [ ] **Step 6: Material entity and cost aggregation**
-  Add the `Material` entity (`Quantity`, `EstimatedCost`, `ActualCost` nullable, `IsPurchased`), migration with the `numeric(12,2)`/`numeric(10,2)` column types, DTOs, `IMaterialService`/`MaterialService` (CRUD plus per-project estimated-vs-actual cost aggregation), and a nested `MaterialsController`. Write unit tests for the aggregation logic (including the nullable-`ActualCost` case) and integration tests for CRUD and ownership.
+  Add material DTOs, `IMaterialService`/`MaterialService` (CRUD plus per-project estimated-vs-actual cost aggregation), and a nested `MaterialsController`. Write unit tests for the aggregation logic (including the nullable-`ActualCost` case) and integration tests for CRUD and ownership.
 
   **Acceptance Criteria**:
   - **Given** a project with materials totaling $100 estimated and $80 actual (one material not yet purchased and with a null `ActualCost`), **When** the project's cost totals are requested, **Then** the estimated total is $100 and the actual total only sums materials with a non-null `ActualCost`.
   - **Given** a material is marked purchased, **When** the materials list is requested, **Then** purchased and not-yet-purchased materials are distinguishable in the response.
 
 - [ ] **Step 7: ResourceLink entity with the exactly-one-parent rule**
-  Add the `ResourceLink` entity, the DB check constraint, migration, DTOs, `IResourceLinkService`/`ResourceLinkService` (validates exactly one of `ProjectId`/`StepId` before insert/update), and controllers for `GET/POST /api/projects/{projectId}/links`, `GET/POST /api/projects/{projectId}/steps/{stepId}/links`, and the shared `PUT/DELETE /api/links/{linkId}`. Write unit tests for the parent-validation logic and an integration test that the DB check constraint rejects a direct violation.
-  Architecture reference: Schema > `ResourceLink` exactly-one-parent invariant.
+  Add resource link DTOs, `IResourceLinkService`/`ResourceLinkService` (validates exactly one of `ProjectId`/`StepId` before insert/update), and controllers for `GET/POST /api/projects/{projectId}/links`, `GET/POST /api/projects/{projectId}/steps/{stepId}/links`, and the shared `PUT/DELETE /api/links/{linkId}`. Write unit tests for the parent-validation logic and an integration test that the DB check constraint rejects a direct violation.
+  Architecture reference: Database schema > `ResourceLink` exactly-one-parent invariant.
 
   **Acceptance Criteria**:
   - **Given** a request to create a link with both `ProjectId` and `StepId` set, **When** it is submitted, **Then** the API returns 400 without hitting the database.
   - **Given** a project-level link and a step-level link both exist, **When** each is fetched from its respective endpoint, **Then** both are returned correctly with their label and URL.
 
 - [ ] **Step 8: Project discovery (search and filter)**
-  Extend `GET /api/projects` to accept `search`, `category`, and `status` query parameters, implemented in `ProjectService`. Write unit tests for the filtering logic and integration tests covering each parameter alone and combined.
+  Extend `GET /api/projects` with name search. Exercise search on its own and with the existing category and status filters.
 
   **Acceptance Criteria**:
   - **Given** projects named "Deck Rebuild" and "Kitchen Sink", **When** `GET /api/projects?search=deck` is called, **Then** only "Deck Rebuild" is returned.
@@ -75,7 +78,7 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   - **Given** a project with steps and materials, **When** `GET /api/projects/{id}` (or a dedicated detail route) is called, **Then** the response includes step-completion progress and estimated/actual cost totals alongside the project fields.
 
 - [ ] **Step 10: CI pipeline**
-  Add a GitHub Actions workflow that restores, builds, and runs the full xUnit suite (unit and integration, using the `ubuntu-latest` runner's Docker support for Testcontainers) on every push and pull request.
+  Add a GitHub Actions workflow that restores, builds, and runs the full xUnit suite (unit and integration, with a disposable PostgreSQL service configured through `DIYPLANNER_TEST_POSTGRES`) on every push and pull request.
 
   **Acceptance Criteria**:
   - **Given** a pull request with a failing test, **When** CI runs, **Then** the check fails and blocks merge.
@@ -130,7 +133,7 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   - **Given** the deployed app, **When** a project is created, its steps marked complete, and materials added through the live URL, **Then** the full flow works end to end against production data.
 
 - [ ] **Step 18 (post-MVP phase): Authentication with ASP.NET Core Identity**
-  Out of scope for the v1 MVP; the PRD calls this out as the immediately-following phase. Wire up ASP.NET Core Identity registration/login, authentication middleware, and swap the `ICurrentUser` DI registration from `SeededCurrentUser` to `HttpContextCurrentUser`. Per the architecture doc, the service-layer ownership logic itself doesn't change, but this phase does add Identity configuration, middleware, registration/login endpoints, and frontend auth UI (login/register forms, auth-aware routing).
+  Out of scope for the v1 MVP; the PRD calls this out as the immediately-following phase. Wire up ASP.NET Core Identity registration/login, authentication middleware, and register `HttpContextCurrentUser` for authenticated callers and enable the Project routes under authenticated endpoint authorization. Per the architecture doc, the service-layer ownership logic itself doesn't change, but this phase does add Identity configuration, middleware, registration/login endpoints, and frontend auth UI (login/register forms, auth-aware routing).
 
   **Acceptance Criteria**:
   - **Given** an unauthenticated request, **When** any project endpoint is called, **Then** the API returns 401.

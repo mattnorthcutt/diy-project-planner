@@ -1,6 +1,8 @@
+using DiyPlanner.Api.Controllers;
 using DiyPlanner.Api.Data;
 using DiyPlanner.Api.Models;
 using DiyPlanner.Api.Services;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -25,6 +27,7 @@ builder.Services.AddIdentityCore<ApplicationUser>()
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddScoped<ICurrentUser, SeededCurrentUser>();
+    builder.Services.AddScoped<IProjectService, ProjectService>();
     builder.Services.AddScoped<SeedData>();
 }
 
@@ -49,6 +52,21 @@ app.UseHttpsRedirection();
 
 app.UseAuthorization();
 
-app.MapControllers();
+var controllers = app.MapControllers();
+if (!app.Environment.IsDevelopment())
+{
+    controllers.Add(endpoint =>
+    {
+        if (endpoint.Metadata.OfType<ControllerActionDescriptor>().Any(
+            action => action.ControllerTypeInfo.AsType() == typeof(ProjectsController)))
+        {
+            endpoint.Metadata.Add(new SuppressMatchingMetadata());
+            endpoint.Metadata.Add(new SuppressLinkGenerationMetadata());
+        }
+    });
+}
 
 app.Run();
+
+// Expose the application entry point to the HTTP integration test host.
+public partial class Program { }
