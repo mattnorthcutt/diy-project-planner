@@ -5,7 +5,7 @@ export default defineConfig({
   fullyParallel: true,
   workers: 2,
   use: {
-    baseURL: 'https://localhost:5173',
+    baseURL: process.env.DIYPLANNER_E2E_URL ?? 'https://localhost:5173',
     // The disposable browser uses the generated localhost certificate.
     ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',
