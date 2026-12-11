@@ -1,5 +1,5 @@
-<!-- Last updated: 2026-12-09 -->
-<!-- Last change: Recorded the development-only backend MVP implementation -->
+<!-- Last updated: 2026-12-10 -->
+<!-- Last change: Recorded backend integration and production authentication work -->
 
 # DIY Project Planner - Implementation Roadmap
 
@@ -21,13 +21,8 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   - **Given** a fresh PostgreSQL database, **When** the initial migration is applied, **Then** it succeeds and the database contains the expected Identity schema (`AspNetUsers` and related tables).
   - **Given** the API starts in Development, **When** it connects to PostgreSQL, **Then** the connection succeeds using the configured connection string.
 
-- [x] **Step 3: Seeded user and ICurrentUser abstraction**
-  Seed one temporary/default `ApplicationUser` row at startup with a fixed, well-known Id. Implement `ICurrentUser` and its `SeededCurrentUser` implementation, registered in DI. This is the foundation every later entity's ownership depends on.
-  Architecture reference: "Current User & Future Authentication".
-
-  **Acceptance Criteria**:
-  - **Given** a fresh database, **When** the API starts in Development, **Then** the seeded `ApplicationUser` row exists.
-  - **Given** any service resolves `ICurrentUser`, **When** it reads `UserId`, **Then** it gets the seeded user's Id without any hard-coded literal in the service itself.
+- [x] **Step 3: Establish the ICurrentUser abstraction**
+  The original backend used a temporary seeded account while planning routes were development-only. The authentication branch replaces the fixed caller with claims-based resolution in all environments. See [authentication and current user](ARCHITECTURE.md#authentication-and-current-user).
 
 - [x] **Planning schema for Steps 4–7**
   Implemented `Project`, `Step`, `Material`, and `ResourceLink` in the EF Core model and generated `AddProjectPlanningSchema`. See the [database schema](ARCHITECTURE.md#database-schema) for the ERD and table reference. Verified the schema, data constraints, delete behavior, rollback, and reapplication on disposable PostgreSQL 16. Applied the verified migration to local `diyplanner` and confirmed that the existing Identity data and seeded user were preserved.
@@ -114,10 +109,13 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   - **Given** a push to `main` with a green CI run, **When** Render's auto-deploy triggers, **Then** the live site reflects the change within the deploy's normal timeframe.
   - **Given** the deployed app, **When** a project is created, its steps marked complete, and materials added through the live URL, **Then** the full flow works end to end against production data.
 
-- [ ] **Step 18 (post-MVP phase): Authentication with ASP.NET Core Identity**
-  Out of scope for the v1 MVP; the PRD calls this out as the immediately-following phase. Wire up ASP.NET Core Identity registration/login, authentication middleware, and register `HttpContextCurrentUser` for authenticated callers and enable the Project routes under authenticated endpoint authorization. Per the architecture doc, the service-layer ownership logic itself doesn't change, but this phase does add Identity configuration, middleware, registration/login endpoints, and frontend auth UI (login/register forms, auth-aware routing).
+- [ ] **Step 18: Merge ASP.NET Core Identity authentication**
+  Registration, login, logout, current-user resolution, secure cookies, CSRF protection, and production HTTP tests are implemented on the authentication branch. Merge after review. The React sign-in flow and same-origin deployment are separate work.
 
   **Acceptance Criteria**:
-  - **Given** an unauthenticated request, **When** any project endpoint is called, **Then** the API returns 401.
-  - **Given** two registered users, **When** each creates projects and lists their own projects, **Then** neither sees the other's data.
-  - **Given** a user registers and logs in through the frontend, **When** they use the app, **Then** all their data is scoped to their account with no visible change to any other feature's behavior.
+  - Anonymous planning requests return 401 without redirecting.
+  - Authenticated users can use only their own planning resources.
+  - Unsafe cookie-authenticated requests require a valid CSRF token and logout invalidates the old session.
+
+- [ ] **Upgrade to a supported .NET runtime before deployment**
+  Validate package compatibility, migrations, and CI on the new runtime. The current .NET 8 target reached end of support on November 10, 2026.

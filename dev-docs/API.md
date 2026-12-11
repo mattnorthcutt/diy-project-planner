@@ -1,6 +1,20 @@
 # Planning API
 
-Planning routes are available in Development with the seeded user. Other environments expose only the health controller until real authentication is implemented. Swagger is available in Development.
+Planning routes require an authenticated Identity cookie in every environment. Swagger is available in Development. `GET /health` is public.
+
+## Authentication
+
+Use HTTPS and relative URLs from the frontend origin. Registration and login accept JSON with `userName` and `password`. Handles are 3–64 characters using ASCII letters, digits, periods, underscores, or hyphens. Registration passwords contain 15–128 characters.
+
+| Method | Route | Success | Other responses |
+| --- | --- | --- | --- |
+| GET | `/api/auth/csrf` | 200 with `{"requestToken":"…"}` and an antiforgery cookie when needed | |
+| POST | `/api/auth/register` | 201, empty response | 400 invalid request, 409 handle unavailable, 429 credential processing at capacity |
+| POST | `/api/auth/login` | 204 and session cookie | 400 invalid request, generic 401 for failed credentials or lockout, 429 credential processing at capacity |
+| GET | `/api/auth/me` | 200 with `{"id":"…","userName":"…"}` | 401 without a valid session |
+| POST | `/api/auth/logout` | 204 and session cookie removal | 401 without a valid session, 503 if revocation cannot be committed |
+
+The frontend fetches a CSRF token before its first write and sends it as `X-CSRF-TOKEN` on POST, PUT, PATCH, and DELETE. This applies to registration, login, logout, and planning writes. Keep the token in memory and fetch a new one after login or logout because ASP.NET Core binds the token to the current identity. The browser retains and sends the Secure HttpOnly cookies. Registration leaves the caller anonymous. Logout revokes all sessions for that account. A missing or invalid CSRF token produces 400 after any authentication requirement is satisfied.
 
 ## Projects
 
@@ -26,4 +40,4 @@ Links are stored as text. The backend does not retrieve their contents. Step del
 
 ## Status codes
 
-Successful writes return 201 with a Location header for creates, 200 for updates, and 204 for deletes. Invalid input returns 400. A missing or inaccessible parent or item returns 404.
+Successful writes return 201 with a Location header for creates, 200 for updates, and 204 for deletes. Invalid input returns 400. Anonymous planning requests return 401 without a redirect. Missing and cross-account parents or items return 404. The authenticated claim supplies the owner ID, and write DTOs reject ownership fields.
