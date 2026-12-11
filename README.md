@@ -110,7 +110,7 @@ docker compose up -d postgres
 docker compose ps
 ```
 
-PostgreSQL is exposed on port `5432` and stores data in the `postgres_data` named volume. Initialization variables take effect when the database volume is first initialized; editing `.env` does not update users or passwords in an existing database. Keep local settings consistent with that database.
+Compose publishes development PostgreSQL on `127.0.0.1:5432` and stores data in the `postgres_data` named volume. The loopback binding restricts access to the Docker host. Production PostgreSQL should use a private network. Initialization variables take effect when the database volume is first initialized. Editing `.env` leaves the existing database credentials in place. Keep local settings consistent with that database and preserve the named volume when recreating the container.
 
 ### 3. Restore dependencies and local tools
 
