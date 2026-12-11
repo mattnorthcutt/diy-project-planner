@@ -1,10 +1,10 @@
 # DIY Project Planner
 
-A work-in-progress full-stack application for organizing hands-on projects, from home repairs and car maintenance to PC builds and crafts. The goal is to keep project steps, materials, costs, and useful resources together so it is easy to resume work after a break.
+A full-stack application for organizing hands-on projects, from home repairs and car maintenance to PC builds and crafts. The goal is to keep project steps, materials, costs, and useful resources together so it is easy to resume work after a break.
 
 ## The problem
 
-DIY plans often end up scattered across notes, shopping lists, browser tabs, and memory. DIY Project Planner aims to provide one place to see what is finished, what comes next, what still needs purchasing, and how costs compare with the original estimate.
+DIY plans often end up scattered across notes, shopping lists, browser tabs, and memory. DIY Project Planner provides one place to see what is finished, what comes next, what still needs purchasing, and how costs compare with the original estimate.
 
 ## Current features
 
@@ -13,7 +13,10 @@ DIY plans often end up scattered across notes, shopping lists, browser tabs, and
 - PostgreSQL 16 and EF Core migrations for Identity and planning data.
 - Public health endpoint, Development Swagger, and PostgreSQL-backed API tests.
 
-Production hosting and project name search are planned.
+- Responsive workspace with dashboard filters, step progress, material purchase status and estimated versus actual cost totals.
+- Project- and step-level resource links with URL validation.
+
+Production deployment is pending provider setup and live verification.
 
 ## Technology stack
 
@@ -24,7 +27,7 @@ Production hosting and project name search are planned.
 | Database | PostgreSQL 16, Docker Compose | Local development |
 | Identity | ASP.NET Core Identity | Cookie sessions and authorization |
 | Tests | xUnit | Unit and PostgreSQL-backed API tests |
-| Frontend | React, TypeScript, Vite, Tailwind CSS | Implemented |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS | Implemented |
 | Verification | GitHub Actions | Backend and frontend CI |
 
 ## Repository structure
@@ -49,7 +52,36 @@ DIY Project Planner/
 
 ## Architecture overview
 
-ASP.NET Core Identity stores accounts in PostgreSQL through `AppDbContext`. A scoped `ICurrentUser` reads the authenticated Identity ID claim. Planning services use that ID to constrain project and child resource queries. The intended React deployment serves the SPA and API under one HTTPS origin, with relative `/api` URLs. See the [architecture](dev-docs/ARCHITECTURE.md#authentication-and-current-user).
+ASP.NET Core Identity stores accounts in PostgreSQL through `AppDbContext`. A scoped `ICurrentUser` reads the authenticated Identity ID claim. Planning services use that ID to constrain project and child resource queries. The production container serves the SPA and API under one HTTPS origin, with relative `/api` URLs. See the [architecture](dev-docs/ARCHITECTURE.md#authentication-and-current-user).
+
+```mermaid
+flowchart LR
+    Browser -->|HTTPS| Render[Render TLS edge]
+    Render -->|Internal HTTP| App[ASP.NET Core serves React and API]
+    App -->|PostgreSQL TLS| Neon[(Neon PostgreSQL)]
+    App -->|Encrypted XML| Keys[(Persistent key disk)]
+```
+
+### Database relationships
+
+```mermaid
+erDiagram
+    ASP_NET_USERS ||--o{ PROJECTS : owns
+    PROJECTS ||--o{ STEPS : contains
+    PROJECTS ||--o{ MATERIALS : budgets
+    PROJECTS o|--o{ RESOURCE_LINKS : groups
+    STEPS o|--o{ RESOURCE_LINKS : references
+```
+
+Each resource link belongs to exactly one project or step. A database constraint enforces that choice. A unique index on project ID and position prevents duplicate step positions. See the [technical case study](dev-docs/CASE-STUDY.md) for schema and security decisions.
+
+### Screenshots
+
+![Desktop dashboard with project filters and summary cards](dev-docs/assets/frontend/desktop-dashboard.png)
+
+![Mobile workspace with project progress](dev-docs/assets/frontend/mobile-workspace.png)
+
+See the [full gallery](dev-docs/FRONTEND.md) for registration, login, workspace, steps, materials and resources on desktop and mobile.
 
 ## Prerequisites
 
@@ -100,7 +132,7 @@ dotnet tool restore
 dotnet ef --version
 ```
 
-The repository tool manifest pins `dotnet-ef` to **8.0.31**; no global EF tool installation is required.
+The repository tool manifest pins `dotnet-ef` to **10.0.16**; no global EF tool installation is required.
 
 ### 4. Apply the existing migrations
 
@@ -114,7 +146,7 @@ The EF command applies the checked-in Identity and planning migrations and recor
 
 ### 5. Start the API
 
-Trust the .NET development certificate on your platform and run:
+Trust the .NET development certificate on your platform and start the API.
 
 ```bash
 dotnet run --project backend/DiyPlanner.Api --launch-profile https
@@ -136,9 +168,22 @@ dotnet test DiyPlanner.sln
 
 The solution tests public health and anonymous access and uses real Identity cookies for PostgreSQL-backed HTTP integration tests. Set `DIYPLANNER_TEST_POSTGRES` to a dedicated disposable PostgreSQL server connection to run the database tests. The fixture applies migrations to generated test databases and removes those databases at teardown. Without the variable, the PostgreSQL tests are skipped. See the [disposable PostgreSQL setup](dev-docs/ARCHITECTURE.md#testing).
 
-## Development progress
+## Testing and release workflow
 
-The authenticated backend and React frontend are implemented. Production setup and future enhancements remain on the [roadmap](dev-docs/ROADMAP.md).
+GitHub Actions runs Release builds and PostgreSQL-backed xUnit integration tests. Frontend CI runs type checking, linting, Vitest, a Vite build, and desktop and mobile Playwright scenarios. The frontend check also builds the Docker image, applies migrations to an empty PostgreSQL database over verified TLS, runs the browser scenarios through the HTTPS edge, and checks session and CSRF survival across an app restart.
+
+To reproduce the image checks, install the frontend's locked dependencies and Chromium and run the production verification script from the repository root.
+
+```bash
+(cd frontend && npm ci && npx playwright install --with-deps chromium)
+bash scripts/verify-production.sh
+```
+
+Protected main requires a pull request and successful backend and frontend checks. Production promotion is a deliberate deployment of a verified main commit after review of its migration SQL. See the [production deployment and rollback runbook](dev-docs/PRODUCTION.md).
+
+## Limitations and roadmap
+
+Accounts currently use handles and passwords, with no self-service recovery, MFA, or email verification. Core planning is private to each account. Project name search, collaboration, and data export are future work. See the [roadmap](dev-docs/ROADMAP.md).
 
 ## Project documentation
 

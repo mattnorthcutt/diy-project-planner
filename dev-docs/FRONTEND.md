@@ -48,7 +48,7 @@ The browser harness starts fresh PostgreSQL, applies existing migrations, create
 
 ## Release architecture
 
-Serve `frontend/dist` from the public HTTPS origin. Route `/api/*` and optionally `/health` to ASP.NET Core and send frontend routes to `index.html`. Keep the API behind trusted proxy configuration or verified HTTPS upstream, preserve the CSRF header and cookies, and configure persistent shared Data Protection keys. Configure private TLS PostgreSQL connectivity, managed secrets, backups, explicit migrations, verification at the public ingress, and abuse controls before launch. There is no deployment workflow or paid infrastructure associated with this milestone.
+The production Docker image copies the Vite build into ASP.NET Core's web root and serves the SPA, `/api/*` and `/health` on one HTTPS origin. Unknown API and asset routes return 404. The release CI step uses the packaged image behind an HTTPS proxy. See the [production runbook](PRODUCTION.md) for provider setup, secret configuration and live verification.
 
 ## Screenshots
 

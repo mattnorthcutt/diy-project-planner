@@ -365,7 +365,7 @@ Every planning route resolves the current user via `ICurrentUser` and every quer
 - **Resource link parent validation** uses a database check constraint. The API assigns a single parent from the route and rejects parent IDs in request bodies.
 - **Step position uniqueness** is enforced by the database. The service returns 409 when a requested position is occupied.
 - **Integration tests use a real, disposable PostgreSQL database**: InMemory doesn't enforce relational integrity (check constraints, cascades, unique indexes), which would let real bugs pass silently.
-- **Same-origin ingress** lets separately built React assets and the API share one browser origin. The hosting provider and ingress layout remain deployment decisions.
+- **Same-origin ingress** lets separately built React assets and the API share one browser origin. The [production runbook](PRODUCTION.md) specifies the Render HTTPS edge, the PostgreSQL TLS connection, and persistent Data Protection key storage.
 
 ## Project Conventions
 
