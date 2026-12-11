@@ -76,7 +76,7 @@ The target application uses a React SPA calling thin API controllers backed by e
 - .NET 8 SDK.
 - Docker with Docker Compose support and a running Docker engine.
 - Git.
-- A free local port `5432` for PostgreSQL and `5094` for the API.
+- A free local port `15432` for PostgreSQL and `5094` for the API.
 
 The commands below assume Bash on Linux, macOS, or WSL and run from the repository root. Node.js is not required for the current backend-only implementation.
 
@@ -89,7 +89,7 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-Edit `.env` locally. Replace the sample PostgreSQL values and update `ConnectionStrings__DefaultConnection` with matching database, username, and password values. The host-run API uses `Host=localhost;Port=5432`. Preserve valid Bash quoting and Npgsql connection-string escaping when using special characters.
+Edit `.env` locally. Replace the sample PostgreSQL values and update `ConnectionStrings__DefaultConnection` with matching database, username, and password values. The host-run API uses `Host=127.0.0.1;Port=15432`. Preserve valid Bash quoting and Npgsql connection-string escaping when using special characters.
 
 Keep real credentials in the ignored `.env` only. Do not commit them or paste connection strings into logs, issues, or screenshots. `.env.example` contains examples, not production credentials.
 
@@ -110,7 +110,7 @@ docker compose up -d postgres
 docker compose ps
 ```
 
-PostgreSQL is exposed on port `5432` and stores data in the `postgres_data` named volume. Initialization variables take effect when the database volume is first initialized; editing `.env` does not update users or passwords in an existing database. Keep local settings consistent with that database.
+Compose publishes development PostgreSQL on `127.0.0.1:15432` and stores data in the `postgres_data` named volume. The loopback binding restricts access to the Docker host. Production PostgreSQL should use a private network. Initialization variables take effect when the database volume is first initialized. Editing `.env` leaves the existing database credentials in place. Keep local settings consistent with that database and preserve the named volume when recreating the container.
 
 ### 3. Restore dependencies and local tools
 
