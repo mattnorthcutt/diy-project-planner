@@ -1,5 +1,5 @@
 <!-- Last updated: 2026-12-10 -->
-<!-- Last change: Recorded backend integration and production authentication work -->
+<!-- Last change: Recorded the supported runtime and authenticated frontend MVP -->
 
 # DIY Project Planner - Implementation Roadmap
 
@@ -22,7 +22,7 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   - **Given** the API starts in Development, **When** it connects to PostgreSQL, **Then** the connection succeeds using the configured connection string.
 
 - [x] **Step 3: Establish the ICurrentUser abstraction**
-  The original backend used a temporary seeded account while planning routes were development-only. The authentication branch replaces the fixed caller with claims-based resolution in all environments. See [authentication and current user](ARCHITECTURE.md#authentication-and-current-user).
+  The original backend used a temporary seeded account while planning routes were development-only. Cookie authentication replaces the fixed caller with claims-based resolution in all environments. See [authentication and current user](ARCHITECTURE.md#authentication-and-current-user).
 
 - [x] **Planning schema for Steps 4–7**
   Implemented `Project`, `Step`, `Material`, and `ResourceLink` in the EF Core model and generated `AddProjectPlanningSchema`. See the [database schema](ARCHITECTURE.md#database-schema) for the ERD and table reference. Verified the schema, data constraints, delete behavior, rollback, and reapplication on disposable PostgreSQL 16. Applied the verified migration to local `diyplanner` and confirmed that the existing Identity data and seeded user were preserved.
@@ -54,42 +54,41 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
 - [x] **Step 9: Project detail aggregation endpoint**
   GET `/api/projects/{id}/summary` projects the owned project, step progress, and material totals in one SQL statement. PostgreSQL tests verify populated, empty, and inaccessible projects.
 
-- [ ] **Step 10: CI pipeline**
+- [x] **Step 10: CI pipeline**
   Add a GitHub Actions workflow that restores, builds, and runs the full xUnit suite (unit and integration, with a disposable PostgreSQL service configured through `DIYPLANNER_TEST_POSTGRES`) on every push and pull request.
 
   **Acceptance Criteria**:
   - **Given** a pull request with a failing test, **When** CI runs, **Then** the check fails and blocks merge.
   - **Given** a pull request with all tests passing, **When** CI runs, **Then** the check succeeds.
 
-- [ ] **Step 11: Frontend scaffold and API connectivity**
-  Scaffold the React app with Vite, set up the project structure (routing, an API client/config pointing at the backend), and confirm connectivity by calling the health-check endpoint from Step 1. No feature UI yet.
+- [x] **Step 11: Frontend scaffold and API connectivity**
+  The React Router application uses a typed same-origin client and resolves the session through GET `/api/auth/me`.
 
   **Acceptance Criteria**:
-  - **Given** the frontend dev server is running against the containerized API, **When** the app loads, **Then** it successfully calls the API and displays a connected/healthy state.
+  - **Given** the frontend dev server proxies the HTTPS API, **When** the app loads, **Then** it resolves the current session and opens sign-in or the requested protected page.
 
-- [ ] **Step 12: Project list view**
-  Build the project list page: fetch and display projects, create a new project, delete a project, and wire up search (by name) and filter (by category, by status) controls against the Step 8 endpoint.
+- [x] **Step 12: Project list view**
+  Build the project list page: fetch and display projects, create a new project, delete a project, and edit projects, and use the category and status filters supported by the API. Name search is tracked in #20.
 
   **Acceptance Criteria**:
   - **Given** the project list page, **When** a new project is created via the UI, **Then** it appears in the list without a manual page refresh.
-  - **Given** the search box, **When** a name substring is typed, **Then** the list updates to show only matching projects.
   - **Given** the category and status filter controls, **When** either is set, **Then** the list updates to reflect the filtered results.
 
-- [ ] **Step 13: Project detail view (steps)**
-  Build the project detail page: show project fields (with edit), the derived progress indicator, and the ordered step list with mark-complete toggles and reordering (e.g. drag-and-drop or up/down controls) wired to Step 5's endpoints.
+- [x] **Step 13: Project detail view (steps)**
+  Build the project detail page: show project fields (with edit), the derived progress indicator, and the ordered step list with mark-complete toggles and individual position edits wired to the steps endpoint. Bulk reordering is tracked in #20.
 
   **Acceptance Criteria**:
   - **Given** the project detail page, **When** a step is marked complete, **Then** the progress indicator updates to reflect the new completed/total count.
   - **Given** the step list, **When** a step is reordered, **Then** the new order persists after a page refresh.
 
-- [ ] **Step 14: Materials UI**
+- [x] **Step 14: Materials UI**
   Add the materials section to the project detail page: add/edit/delete materials, toggle purchased status, and display the aggregated estimated-vs-actual cost totals from Step 6/9.
 
   **Acceptance Criteria**:
   - **Given** a material is added with an estimated cost, **When** the materials list is viewed, **Then** the project's estimated total updates accordingly.
   - **Given** a material is marked purchased with an actual cost, **When** the materials list is viewed, **Then** it is visually distinguishable from not-yet-purchased materials and the actual total updates.
 
-- [ ] **Step 15: Resource links UI**
+- [x] **Step 15: Resource links UI**
   Add resource link management at both the project level (general resources section) and the step level (per-step resources), including add/edit/delete and opening a link from the UI.
 
   **Acceptance Criteria**:
@@ -103,19 +102,19 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   - **Given** a fresh clone, **When** `docker compose up` is run, **Then** the API and PostgreSQL both start and the API successfully connects to the database.
 
 - [ ] **Step 17: Deploy the MVP to Render**
-  Set up a Render Web Service (API, built from the Dockerfile), a Render Static Site (frontend production build), and Render's managed PostgreSQL. Configure connection strings and `ASPNETCORE_ENVIRONMENT=Production` in the Render dashboard, and confirm auto-deploy from `main` (gated by the Step 10 CI check) works end to end.
+  Provision hosting when authorized. Serve the SPA and API from one HTTPS origin and configure managed PostgreSQL. See the [same-origin deployment requirements](FRONTEND.md#release-architecture).
 
   **Acceptance Criteria**:
   - **Given** a push to `main` with a green CI run, **When** Render's auto-deploy triggers, **Then** the live site reflects the change within the deploy's normal timeframe.
   - **Given** the deployed app, **When** a project is created, its steps marked complete, and materials added through the live URL, **Then** the full flow works end to end against production data.
 
-- [ ] **Step 18: Merge ASP.NET Core Identity authentication**
-  Registration, login, logout, current-user resolution, secure cookies, CSRF protection, and production HTTP tests are implemented on the authentication branch. Merge after review. The React sign-in flow and same-origin deployment are separate work.
+- [x] **Step 18: Merge ASP.NET Core Identity authentication**
+  Registration, login, logout, current-user resolution, secure cookies, CSRF protection, and production HTTP tests merged in PR #22. The frontend uses the same-origin cookie contract.
 
   **Acceptance Criteria**:
   - Anonymous planning requests return 401 without redirecting.
   - Authenticated users can use only their own planning resources.
   - Unsafe cookie-authenticated requests require a valid CSRF token and logout invalidates the old session.
 
-- [ ] **Upgrade to a supported .NET runtime before deployment**
-  Validate package compatibility, migrations, and CI on the new runtime. The current .NET 8 target reached end of support on November 10, 2026.
+- [x] **Upgrade to a supported .NET runtime before deployment**
+  PR #24 moved the backend to .NET 10 LTS. The original migrations apply, the current model has no pending schema changes, and the complete PostgreSQL suite passes.

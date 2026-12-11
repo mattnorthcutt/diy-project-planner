@@ -6,13 +6,13 @@
 ## System Overview
 The API runs on ASP.NET Core with PostgreSQL, EF Core, and ASP.NET Core Identity. Planning endpoints run in every environment and require an authenticated caller. The health endpoint is public. Development exposes Swagger, and the PostgreSQL-backed HTTP suite runs against the production application configuration.
 
-Docker Compose runs PostgreSQL while the API runs on the host. Apply migrations explicitly with `dotnet ef database update`. The deployment diagram shows the planned same-origin ingress and the implemented API and database.
+Docker Compose runs PostgreSQL while the API runs on the host. Apply migrations explicitly with `dotnet ef database update`. The deployment diagram shows the planned same-origin ingress and the implemented SPA, API, and database.
 
 ```mermaid
 flowchart LR
-    Browser["Browser and React SPA (planned)"]
+    Browser["Browser and React SPA"]
     Ingress["Same-origin HTTPS ingress (planned)"]
-    Assets["React assets (planned)"]
+    Assets["React production assets"]
     Api["ASP.NET Core API and Identity"]
     Db[("Private PostgreSQL")]
     Browser --> Ingress
@@ -23,7 +23,7 @@ flowchart LR
 
 ## Component Breakdown
 
-- **React SPA**: renders the project list/detail views, calls the API, has no server-side rendering or business logic of its own. The roadmap specifies Vite for the planned scaffold.
+- **React SPA** renders authenticated project views and uses TanStack Query for server state. See the [frontend guide](FRONTEND.md) for the directory structure, HTTPS proxy, and browser verification.
 - **Controllers**: handle HTTP concerns only (routing, model binding, status codes). They call into services and translate results/exceptions into `ActionResult`s; no EF Core or business logic lives here.
 - **Services**: hold all business logic (ownership checks, cost aggregation, progress derivation, step reordering, resource-link parent validation). Each major entity has a corresponding service interface (`IProjectService`, `IStepService`, `IMaterialService`, `IResourceLinkService`).
 - **AppDbContext (EF Core)**: the only component that talks to PostgreSQL. There is deliberately no repository layer on top of it: `DbContext` already implements the Unit of Work/Repository patterns, so an additional repository abstraction would mostly rename EF Core calls without adding real value at this project's size.

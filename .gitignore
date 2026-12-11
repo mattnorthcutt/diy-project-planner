@@ -30,3 +30,9 @@ coverage/
 *.key
 appsettings.Local.json
 appsettings.*.local.json
+
+# Frontend dependencies and generated output
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/

@@ -13,7 +13,7 @@ DIY plans often end up scattered across notes, shopping lists, browser tabs, and
 - PostgreSQL 16 and EF Core migrations for Identity and planning data.
 - Public health endpoint, Development Swagger, and PostgreSQL-backed API tests.
 
-The React frontend, production hosting, and project name search are planned.
+Production hosting and project name search are planned.
 
 ## Technology stack
 
@@ -24,8 +24,8 @@ The React frontend, production hosting, and project name search are planned.
 | Database | PostgreSQL 16, Docker Compose | Local development |
 | Identity | ASP.NET Core Identity | Cookie sessions and authorization |
 | Tests | xUnit | Unit and PostgreSQL-backed API tests |
-| Frontend | React and Vite | Planned |
-| Delivery | GitHub Actions and Render | Planned |
+| Frontend | React, TypeScript, Vite, Tailwind CSS | Implemented |
+| Verification | GitHub Actions | Backend and frontend CI |
 
 ## Repository structure
 
@@ -58,7 +58,7 @@ ASP.NET Core Identity stores accounts in PostgreSQL through `AppDbContext`. A sc
 - Git.
 - A free local port `15432` for PostgreSQL and `7209` for the HTTPS API.
 
-The commands below assume Bash on Linux, macOS, or WSL and run from the repository root. Node.js is not required for the current backend-only implementation.
+The commands below assume Bash on Linux, macOS, or WSL and run from the repository root. The frontend uses Node.js 24.
 
 ## Local development setup
 
@@ -138,10 +138,14 @@ The solution tests public health and anonymous access and uses real Identity coo
 
 ## Development progress
 
-The planning backend is integrated. Cookie authentication and backend CI are integrated. Frontend integration, production setup, and CI merge gating remain on the [roadmap](dev-docs/ROADMAP.md).
+The authenticated backend and React frontend are implemented. Production setup and future enhancements remain on the [roadmap](dev-docs/ROADMAP.md).
 
 ## Project documentation
 
 - [Product Requirements](dev-docs/PRD.md)
 - [Technical Architecture](dev-docs/ARCHITECTURE.md)
 - [Implementation Roadmap](dev-docs/ROADMAP.md)
+
+## React frontend
+
+The [frontend guide](dev-docs/FRONTEND.md) covers the React architecture, local HTTPS setup, browser tests, and same-origin release requirements.

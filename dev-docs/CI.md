@@ -12,4 +12,4 @@ dotnet build DiyPlanner.sln --configuration Release --no-restore -m:1
 dotnet test DiyPlanner.sln --configuration Release --no-build --no-restore -m:1
 ```
 
-GitHub Actions must be enabled and allowed to run GitHub's checkout and setup-dotnet actions. The repository owner can require the **Build and PostgreSQL tests** check through the main branch ruleset once the workflow lands and has produced a check run. Updating the ruleset requires separate owner approval. The workflow does not deploy the application.
+GitHub Actions must be enabled and allowed to run the pinned checkout and setup actions. The main ruleset requires the **Build and PostgreSQL tests** job. The frontend workflow runs type checking, lint, Vitest, a production build, and Playwright against the Production API and disposable PostgreSQL. Its job is **Frontend build and browser tests**. See the [frontend guide](FRONTEND.md#verify) for the local equivalent. The workflows only verify changes.
