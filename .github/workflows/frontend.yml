@@ -32,5 +32,5 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - run: bash frontend/scripts/e2e.sh
-      - name: Verify production image with disposable PostgreSQL and HTTPS
+      - name: Verify free-tier container limits and encrypted key persistence
         run: bash scripts/verify-production.sh

@@ -8,14 +8,12 @@ network="$name"
 db="$name-db"
 api="$name-api"
 edge="$name-edge"
-volume="$name-keys"
 image="diyplanner-production:$name"
 cleanup() {
   if [[ $1 != 0 ]]; then
     docker logs --tail 50 "$api" >&2 || true
   fi
   docker rm -f "$edge" "$api" "$db" >/dev/null 2>&1 || true
-  docker volume rm "$volume" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   docker image rm "$image" >/dev/null 2>&1 || true
   rm -rf -- "$staging"
@@ -32,8 +30,6 @@ wait_for() {
 
 docker build -t "$image" .
 docker network create "$network" >/dev/null
-docker volume create "$volume" >/dev/null
-docker run --rm --user 0 -v "$volume:/keys" --entrypoint sh "$image" -c 'chown "$APP_UID" /keys && chmod 0700 /keys'
 mkdir "$staging/db" "$staging/edge"
 for domain in db localhost; do
   folder="$staging/db"
@@ -70,15 +66,24 @@ CREATE ROLE planner_app LOGIN PASSWORD '$app_password';
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO planner_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO planner_app;
-REVOKE ALL ON "__EFMigrationsHistory" FROM planner_app;
+REVOKE ALL ON "__EFMigrationsHistory", "DataProtectionKeys" FROM planner_app;
+GRANT SELECT, INSERT ON "DataProtectionKeys" TO planner_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO planner_app;
 SQL
-docker run -d --name "$api" --network "$network" --network-alias api \
-  -v "$volume:/var/lib/diyplanner/keys" -v "$staging/db/cert.pem:/postgres-ca.pem:ro" \
-  -e 'AllowedHosts=localhost;planner.test' -e ProductionDeployment__HttpsAtIngress=true \
-  -e ProductionDeployment__KeyCertificateBase64 -e ProductionDeployment__KeyCertificatePassword \
-  -e "ConnectionStrings__DefaultConnection=Host=db;Database=planner;Username=planner_app;Password=$app_password;SSL Mode=VerifyFull;Root Certificate=/postgres-ca.pem" \
-  "$image" >/dev/null
+export ConnectionStrings__DefaultConnection="Host=db;Database=planner;Username=planner_app;Password=$app_password;SSL Mode=VerifyFull;GSS Encryption Mode=Disable;Root Certificate=/tmp/postgres-ca.pem;Maximum Pool Size=10"
+start_api() {
+  docker create --name "$api" --network "$network" --network-alias api \
+    --cpus 0.1 --memory 512m --memory-swap 512m \
+    -e 'AllowedHosts=localhost;planner.test' -e ProductionDeployment__HttpsAtIngress=true \
+    -e ProductionDeployment__KeyCertificateBase64 -e ProductionDeployment__KeyCertificatePassword \
+    -e ProductionDeployment__PreviousKeyCertificateBase64 -e ProductionDeployment__PreviousKeyCertificatePassword \
+    -e ConnectionStrings__DefaultConnection "$image" >/dev/null
+  # Copy only the disposable public CA into this container's own writable layer.
+  docker cp "$staging/db/cert.pem" "$api:/tmp/postgres-ca.pem"
+  docker start "$api" >/dev/null
+  [[ $(docker inspect -f '{{len .Mounts}}' "$api") == 0 ]]
+}
+start_api
 cat >"$staging/edge.conf" <<'NGINX'
 server {
     listen 80;
@@ -89,7 +94,9 @@ server {
     ssl_certificate /certs/cert.pem;
     ssl_certificate_key /certs/key.pem;
     location / {
-        proxy_pass http://api:8080;
+        resolver 127.0.0.11 valid=1s ipv6=off;
+        set $backend http://api:8080;
+        proxy_pass $backend;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto https;
     }
@@ -131,10 +138,30 @@ for action in register login; do
     -d "$credentials" "$DIYPLANNER_E2E_URL/api/auth/$action"
 done
 token=$(csrf)
-docker exec "$api" sh -c 'grep -ql "encryptedSecret" /var/lib/diyplanner/keys/key-*.xml'
-docker restart "$api" >/dev/null
+# Check that persisted key XML is encrypted without emitting the key records.
+[[ $(docker exec -e PGPASSWORD="$app_password" -e PGSSLMODE=verify-full \
+  -e PGSSLROOTCERT=/certs/cert.pem "$db" psql -h db -U planner_app -d planner -At -v ON_ERROR_STOP=1 \
+  -c 'SELECT count(*) > 0 AND bool_and("Xml" LIKE $$%encryptedSecret%$$) FROM "DataProtectionKeys"') == t ]]
+[[ $(docker exec "$db" psql -U postgres -d planner -At -v ON_ERROR_STOP=1 \
+  -c "SELECT NOT has_table_privilege('planner_app', '\"DataProtectionKeys\"', 'UPDATE,DELETE') AND NOT has_schema_privilege('planner_app', 'public', 'CREATE')") == t ]]
+original=$(docker inspect -f '{{.Id}}' "$api")
+peak=$(docker exec "$api" cat /sys/fs/cgroup/memory.peak)
+[[ "$peak" -gt 0 && "$peak" -lt 536870912 ]]
+printf 'Application peak cgroup memory before replacement: %s bytes under 512 MiB and 0.1 CPU caps.\n' "$peak"
+docker stop "$api" >/dev/null
+docker rm "$api" >/dev/null
+export ProductionDeployment__PreviousKeyCertificateBase64="$ProductionDeployment__KeyCertificateBase64"
+export ProductionDeployment__PreviousKeyCertificatePassword="$ProductionDeployment__KeyCertificatePassword"
+ProductionDeployment__KeyCertificatePassword=$(openssl rand -hex 24)
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=replacement wrapping certificate' \
+  -keyout "$staging/replacement.key" -out "$staging/replacement.crt" 2>/dev/null
+ProductionDeployment__KeyCertificateBase64=$(openssl pkcs12 -export \
+  -inkey "$staging/replacement.key" -in "$staging/replacement.crt" \
+  -passout env:ProductionDeployment__KeyCertificatePassword | base64 -w0)
+start_api
+[[ $(docker inspect -f '{{.Id}}' "$api") != "$original" ]]
 wait_for request -f "$DIYPLANNER_E2E_URL/health"
 request -f -b "$cookie" "$DIYPLANNER_E2E_URL/api/auth/me" | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)["userName"] != "restart-check")'
 request -f -b "$cookie" -c "$cookie" -H "X-CSRF-TOKEN: $token" -X POST "$DIYPLANNER_E2E_URL/api/auth/logout"
 [[ $(request -b "$cookie" -o /dev/null -w '%{http_code}' "$DIYPLANNER_E2E_URL/api/auth/me") == 401 ]]
-echo "Verified the production image, PostgreSQL migrations over TLS, browser workflows, and protected sessions across restart."
+echo "Verified the production image, PostgreSQL migrations over TLS, browser workflows, and encrypted sessions and CSRF across complete container replacement without mounts."
