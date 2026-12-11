@@ -1,4 +1,4 @@
-@DiyPlanner.Api_HostAddress = http://localhost:5094
+@DiyPlanner.Api_HostAddress = https://localhost:7209
 
 GET {{DiyPlanner.Api_HostAddress}}/health
 Accept: application/json

@@ -1,13 +1,15 @@
+using System.Net;
+using System.Net.Http.Json;
 using DiyPlanner.Api.Data;
-using DiyPlanner.Api.Models;
-using DiyPlanner.Api.Services;
+using DiyPlanner.Api.Dtos;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
@@ -27,7 +29,8 @@ internal sealed class PostgreSqlFactAttribute : FactAttribute
 public sealed class ProjectApiFixture : IAsyncLifetime
 {
     internal const string ConnectionVariable = "DIYPLANNER_TEST_POSTGRES";
-    private const string UserHeader = "X-Test-Project-User";
+    internal const string TestPassword = "an example integration passphrase";
+    internal const string CsrfHeader = "X-CSRF-TOKEN";
     internal static string? ServerConnection => Environment.GetEnvironmentVariable(ConnectionVariable);
 
     private string? connectionString;
@@ -52,33 +55,47 @@ public sealed class ProjectApiFixture : IAsyncLifetime
 
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
-            builder.UseEnvironment("Development");
+            builder.UseEnvironment("Production");
             builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
-            builder.ConfigureTestServices(services =>
-            {
-                services.AddHttpContextAccessor();
-                services.RemoveAll<ICurrentUser>();
-                services.AddScoped<ICurrentUser, RequestCurrentUser>();
-            });
         });
     }
 
     internal AppDbContext OpenDb() =>
         new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString!).Options);
 
+    internal HttpClient CreateClient(bool handleCookies = true) =>
+        factory!.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+            HandleCookies = handleCookies
+        });
+
+    internal AuthenticationTicket? ReadSessionTicket(string protectedTicket) =>
+        factory!.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(IdentityConstants.ApplicationScheme).TicketDataFormat.Unprotect(protectedTicket);
+
+    internal static async Task RefreshCsrfAsync(HttpClient client)
+    {
+        var token = await client.GetFromJsonAsync<CsrfResponse>("/api/auth/csrf");
+        Assert.NotNull(token);
+        client.DefaultRequestHeaders.Remove(CsrfHeader);
+        client.DefaultRequestHeaders.Add(CsrfHeader, token.RequestToken);
+    }
+
     internal async Task<(string UserId, HttpClient Client)> CreateCallerAsync()
     {
-        var userId = Guid.NewGuid().ToString("N");
-        await using var db = OpenDb();
-        db.Users.Add(new ApplicationUser { Id = userId, UserName = userId });
-        await db.SaveChangesAsync();
-
-        var client = factory!.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost")
-        });
-        client.DefaultRequestHeaders.Add(UserHeader, userId);
-        return (userId, client);
+        var client = CreateClient();
+        await RefreshCsrfAsync(client);
+        var credentials = new { UserName = Guid.NewGuid().ToString("N"), Password = TestPassword };
+        using var register = await client.PostAsJsonAsync("/api/auth/register", credentials);
+        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+        using var login = await client.PostAsJsonAsync("/api/auth/login", credentials);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        var user = await client.GetFromJsonAsync<CurrentUserResponse>("/api/auth/me");
+        Assert.NotNull(user);
+        await RefreshCsrfAsync(client);
+        return (user.Id, client);
     }
 
     public async Task DisposeAsync()
@@ -95,8 +112,4 @@ public sealed class ProjectApiFixture : IAsyncLifetime
         }
     }
 
-    private sealed class RequestCurrentUser(IHttpContextAccessor accessor) : ICurrentUser
-    {
-        public string UserId => accessor.HttpContext!.Request.Headers[UserHeader].Single()!;
-    }
 }
