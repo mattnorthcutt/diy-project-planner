@@ -36,7 +36,7 @@ async function deleteItem(page: Page, item: string) {
   await expect(dialog).toBeHidden()
 }
 
-test('planner workflow against the production API', async ({ page, browser }) => {
+test('planner workflow against the production API', async ({ page, browser, baseURL }) => {
   const user = handle()
   const project = 'Entryway storage bench'
   await page.goto('/projects')
@@ -55,7 +55,9 @@ test('planner workflow against the production API', async ({ page, browser }) =>
   const csrf = await page.request.post('/api/projects', { data: { name: 'Rejected', category: 'Workshop' } })
   expect(csrf.status()).toBe(400)
   const session = (await page.context().cookies()).find(cookie => cookie.name === '__Host-DiyPlannerSession')
-  expect(session).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict' })
+  expect(session).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict', path: '/' })
+  const antiforgery = (await page.context().cookies()).find(cookie => cookie.name === '__Host-DiyPlannerCsrf')
+  expect(antiforgery).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict', path: '/' })
 
   await page.getByRole('button', { name: 'New project' }).click()
   const dialog = page.getByRole('dialog')
@@ -142,7 +144,7 @@ test('planner workflow against the production API', async ({ page, browser }) =>
   await screenshot(page, 'workspace')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
 
-  const other = await browser.newContext({ baseURL: 'https://localhost:5173', ignoreHTTPSErrors: true })
+  const other = await browser.newContext({ baseURL, ignoreHTTPSErrors: true })
   try {
     const otherPage = await other.newPage()
     const otherUser = handle()

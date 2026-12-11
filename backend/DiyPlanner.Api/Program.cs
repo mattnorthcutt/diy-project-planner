@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using DiyPlanner.Api;
 using DiyPlanner.Api.Data;
 using DiyPlanner.Api.Models;
 using DiyPlanner.Api.Services;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+var productionDeployment = ProductionDeployment.Configure(builder);
 
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
@@ -102,7 +104,16 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-app.UseHttpsRedirection();
+if (productionDeployment)
+{
+    ProductionDeployment.Use(app);
+    app.UseStaticFiles();
+    app.UseRouting();
+}
+else
+{
+    app.UseHttpsRedirection();
+}
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -113,6 +124,27 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();
+if (productionDeployment)
+{
+    app.MapFallback("{*path}", async context =>
+    {
+        var path = context.Request.Path;
+        if ((!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method)) ||
+            path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWithSegments("/health", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWithSegments("/swagger", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWithSegments("/assets", StringComparison.OrdinalIgnoreCase) ||
+            Path.HasExtension(path.Value))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        context.Response.ContentType = "text/html; charset=utf-8";
+        context.Response.Headers.CacheControl = "no-cache";
+        await context.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "index.html"));
+    }).AllowAnonymous();
+}
 app.Run();
 
 public partial class Program { }
