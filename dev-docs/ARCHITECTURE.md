@@ -1,12 +1,12 @@
-<!-- Last updated: 2026-10-30 -->
-<!-- Last change: Distinguished implemented foundation from planned architecture and deployment -->
+<!-- Last updated: 2026-12-09 -->
+<!-- Last change: Documented Project CRUD and its PostgreSQL-backed tests -->
 
 # DIY Project Planner - Technical Architecture
 
 ## System Overview
-The implemented system is a .NET 8 ASP.NET Core API with `GET /health`, Development Swagger, PostgreSQL via EF Core/Npgsql, and the applied initial Identity schema. Identity Core services use EF stores. In Development only, startup seeds a passwordless user and scoped `ICurrentUser` resolves that user's fixed ID. Registration, login, and authentication middleware are not implemented. Six unit tests cover the current-user contract and environment guards; database integration tests remain planned.
+The implemented system is a .NET 8 ASP.NET Core API with `GET /health`, Development Swagger, PostgreSQL via EF Core/Npgsql, and the Identity and planning schemas applied to the local development database. Identity Core services use EF stores. In Development only, startup seeds a passwordless user and scoped `ICurrentUser` resolves that user's fixed ID. Registration, login, and authentication middleware are not implemented. Project CRUD is available in Development. Unit tests cover the current-user contract and the HTTP suite exercises Project behavior with a disposable PostgreSQL database.
 
-Docker Compose currently runs PostgreSQL only; the API runs on the host. Migrations are applied explicitly with `dotnet ef database update`, not automatically on startup. There is no frontend, project CRUD, CI workflow, or deployment yet.
+Docker Compose currently runs PostgreSQL only; the API runs on the host. Migrations are applied explicitly with `dotnet ef database update`, not automatically on startup. Frontend, CI, deployment, and the Step, Material, and ResourceLink APIs are planned.
 
 The diagram and component descriptions below describe the target architecture: a React SPA calling thin controllers and entity services backed by PostgreSQL, with no repository layer. API containerization, Render hosting, and GitHub Actions remain planned.
 
@@ -51,6 +51,23 @@ graph TD
 - **AppDbContext (EF Core)**: the only component that talks to PostgreSQL. There is deliberately no repository layer on top of it: `DbContext` already implements the Unit of Work/Repository patterns, so an additional repository abstraction would mostly rename EF Core calls without adding real value at this project's size.
 - **ICurrentUser**: a small abstraction (`string UserId { get; }`) that every service depends on instead of reading a user ID from anywhere directly. See "Current User & Future Authentication" below.
 
+## Project API
+
+| Method and route | Successful response |
+| --- | --- |
+| GET `/api/projects` | 200 with list DTOs, or an empty array |
+| GET `/api/projects/{id}` | 200 with a detail DTO |
+| POST `/api/projects` | 201 with a detail DTO and Location header |
+| PUT `/api/projects/{id}` | 200 with the replaced detail DTO |
+| PATCH `/api/projects/{id}/status` | 200 with the updated detail DTO |
+| DELETE `/api/projects/{id}` | 204 with an empty body |
+
+- List filters use optional status and exact category equality after trimming the query category. Filtering composes with ownership and orders by `CreatedAt DESC, Id DESC`. JSON statuses are integers from 0 through 3. The query also accepts enum names.
+- `[ApiController]` returns 400 for invalid inputs. Requests validate required text, length and status. The JSON write DTOs reject unknown properties, including ownership and timestamps. Creation defaults to `NotStarted`; PUT requires all required fields and clears description when omitted or null. PATCH takes only status.
+- In Development, scoped `ProjectService` uses scoped `AppDbContext` and `ICurrentUser`. The list and detail queries use no-tracking projections. Write lookups load a tracked project using both owner and ID. Missing and foreign projects produce 404. A delete leaves child cleanup to the database cascades.
+- The service supplies UTC timestamps on insert and refreshes `UpdatedAt` on PUT and PATCH. `CreatedAt` and ownership are established at creation.
+- Project routes are suppressed outside Development until authenticated caller resolution is implemented. The existing Development-only checks in both the seeded current-user service and the seeder still apply.
+
 ## Data Model
 
 ### Current User & Future Authentication
@@ -78,73 +95,221 @@ public class HttpContextCurrentUser : ICurrentUser
 
 Controllers and services depend only on `ICurrentUser`, never on a literal ID or on `HttpContext` directly, so the service-layer ownership logic itself does not need to change when the auth phase begins. Swapping the DI registration from `SeededCurrentUser` to `HttpContextCurrentUser` in `Program.cs` is how the current user is resolved post-auth, but it is not the only change the auth phase requires: that phase also adds ASP.NET Core Identity configuration, authentication/authorization middleware, registration/login endpoints and UI, and the `HttpContextCurrentUser` implementation itself.
 
-**Trade-off**: adopting the Identity schema (`AspNetUsers` and friends) now means the `Users` table carries several columns (`PasswordHash`, `SecurityStamp`, `PhoneNumber`, lockout fields, etc.) that are unused until the auth phase. That cost is accepted deliberately to avoid a schema rework and a rewrite of every `UserId` foreign key and ownership query when Identity is wired up later, since `ApplicationUser.Id` (a `string`, Identity's default key type) is the same type `Project.UserId` will reference then. Primary keys are otherwise kept as `int` for `Project`, `Step`, `Material`, and `ResourceLink`, since only the user identity needs to anticipate Identity's key type.
+**Trade-off**: adopting the Identity schema (`AspNetUsers` and friends) now means the `Users` table carries several columns (`PasswordHash`, `SecurityStamp`, `PhoneNumber`, lockout fields, etc.) that are unused until the auth phase. That cost is accepted deliberately to avoid a schema rework and a rewrite of every `UserId` foreign key and ownership query when Identity is wired up later, since `ApplicationUser.Id` (a `string`, Identity's default key type) is the type that `Project.UserId` references. Primary keys are otherwise kept as `int` for `Project`, `Step`, `Material`, and `ResourceLink`, since only the user identity needs to anticipate Identity's key type.
 
-### Schema
-Only the Identity schema is implemented. `Project`, `Step`, `Material`, `ResourceLink`, and their constraints below are planned.
+### Database schema
 
-- **ApplicationUser** (`AspNetUsers`, via `IdentityUser`): `Id` (string, PK), `Email`, `UserName`, plus the standard Identity columns (unused pre-auth).
-- **Project**: `Id` (int, PK), `UserId` (string, FK -> ApplicationUser), `Name`, `Description`, `Category`, `Status` (enum: NotStarted, InProgress, OnHold, Completed), `CreatedAt`, `UpdatedAt`.
-- **Step**: `Id` (int, PK), `ProjectId` (int, FK -> Project), `Position` (int, defines step order), `Title`, `Description`, `IsCompleted` (bool), `CreatedAt`.
-- **Material**: `Id` (int, PK), `ProjectId` (int, FK -> Project), `Name`, `Quantity` (decimal), `EstimatedCost` (decimal), `ActualCost` (decimal, nullable: unknown-yet is not the same as $0), `IsPurchased` (bool).
-- **ResourceLink**: `Id` (int, PK), `ProjectId` (int, FK -> Project, nullable), `StepId` (int, FK -> Step, nullable), `Label`, `Url`. Exactly one of `ProjectId`/`StepId` must be set, never both, never neither.
+The `AddProjectPlanningSchema` migration adds four planning tables to the existing Identity schema. The migration was verified on disposable PostgreSQL 16, including catalog inspection, insert and delete behavior, rollback to `InitialIdentityCreate`, and reapplication. The verified migration was applied to the local `diyplanner` database. Both migrations are recorded in EF Core’s migration history, and all seven Identity tables retained their existing data, including the seeded development user.
 
-Monetary and quantity columns use explicit PostgreSQL precision rather than `decimal`'s C# default, configured via EF Core's Fluent API:
-```csharp
-builder.Property(m => m.EstimatedCost).HasColumnType("numeric(12,2)");
-builder.Property(m => m.ActualCost).HasColumnType("numeric(12,2)");
-builder.Property(m => m.Quantity).HasColumnType("numeric(10,2)");
-```
+#### Relationships and integrity
 
-The `ResourceLink` exactly-one-parent invariant is enforced twice: in the service layer (validated before every insert/update, so the API returns a clean 400 rather than a database error) and as a PostgreSQL check constraint (so the invariant holds even against a bug or direct database access):
-```csharp
-modelBuilder.Entity<ResourceLink>().ToTable(t => t.HasCheckConstraint(
-    "CK_ResourceLink_ExactlyOneParent",
-    "(\"ProjectId\" IS NOT NULL AND \"StepId\" IS NULL) OR (\"ProjectId\" IS NULL AND \"StepId\" IS NOT NULL)"));
-```
+- Each project has one Identity owner. The required foreign key restricts user deletion while the user still owns projects. Steps and materials each have one project and cascade on project deletion.
+- Each resource link belongs to one project or one step. Both foreign keys are individually nullable and `CK_ResourceLink_ExactlyOneParent` requires exactly one to be populated. Deleting either parent cascades to its links. Project deletion also reaches step links through the steps. Ownership follows the parent chain to the project's user. Project CRUD checks ownership in its query. The child APIs will use the parent relationship to enforce the same rule.
+- EF navigations expose `ApplicationUser.Projects`, `Project.User`, `Project.Steps`, `Project.Materials`, `Project.ResourceLinks`, `Step.Project`, `Step.ResourceLinks`, `Material.Project`, `ResourceLink.Project`, and `ResourceLink.Step`. The project’s link collection contains direct links. Step links are available through each step.
+- Identity cascades user deletion to user claims, logins, role memberships, and tokens. Role deletion cascades to role claims and memberships. The user–role join is the schema’s many-to-many relationship.
+- Project indexes on `(UserId, Category)` and `(UserId, Status)` support owner-scoped filtering and owner-only lookups. The unique `(ProjectId, Position)` index also supports loading steps in order. Materials and resource links have an index on each parent FK. Identity keeps its unique normalized user and role name indexes, its nonunique normalized email index, and its existing FK indexes.
 
-`Step.Position` is unique within a project, enforced by a database-level composite unique index in addition to the reordering logic in `IStepService`:
-```csharp
-modelBuilder.Entity<Step>()
-    .HasIndex(s => new { s.ProjectId, s.Position })
-    .IsUnique();
-```
-The step-reordering service must preserve this invariant on every insert, delete, and reorder operation (e.g., by shifting affected positions within a single transaction so no intermediate state collides), and integration tests should verify that the unique constraint holds after reordering operations.
+#### Schema design decisions
+
+- Category stays free-form text. Owner-scoped name substring search is planned for the API layer, with no dedicated search index in this migration.
+- Step positions must be positive and unique within a project. The future service will keep them contiguous and reorder them transactionally using collision-free intermediate positions because PostgreSQL checks the unique index during updates.
+- Quantities are positive and monetary amounts can be zero. Numeric checks reject PostgreSQL’s `NaN` value. Costs represent line totals and future project aggregates will sum these amounts, excluding unknown actual costs. Purchase status and the availability of an actual cost are independent.
+- Required human-entered text rejects whitespace-only values. URL syntax and scheme validation belong at the API layer.
+- Timestamps use PostgreSQL `timestamp with time zone` and C# `DateTimeOffset`. Supply offset-zero values when writing explicitly. `CURRENT_TIMESTAMP` supplies insert defaults and `UpdatedAt` requires an explicit write on edits.
+- Progress and project cost totals will be derived from stored steps and material lines. Keys, text lengths, numeric ranges, and one-parent rules live in the database. Ownership filtering, URL validation, aggregation, and reorder behavior belong to the planned services.
+
+#### Table and column reference
+
+Types below are C# equivalents. A trailing `?` indicates a nullable column. All other fields are required in the database, including fields populated by defaults.
+
+##### `Projects`
+
+Stores a plan owned by one Identity account.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `Id` | `int` | Generated primary key |
+| `UserId` | `string` | Required foreign key to AspNetUsers.Id |
+| `Name` | `string` | Required nonblank project name, maximum 200 characters |
+| `Description` | `string?` | Optional project notes, maximum 4,000 characters |
+| `Category` | `string` | Required nonblank category, maximum 100 characters |
+| `Status` | `ProjectStatus` | Lifecycle status stored as an integer. NotStarted = 0 (default), InProgress = 1, OnHold = 2, Completed = 3 |
+| `CreatedAt` | `DateTimeOffset` | Creation instant, defaults to the insert transaction timestamp |
+| `UpdatedAt` | `DateTimeOffset` | Last edit instant, initialized on insert and set explicitly by future writers |
+
+##### `Steps`
+
+Stores a task and its place in a project’s sequence.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `Id` | `int` | Generated primary key |
+| `ProjectId` | `int` | Required foreign key to Projects.Id |
+| `Position` | `int` | Positive one-based position, unique within the project |
+| `Title` | `string` | Required nonblank task title, maximum 200 characters |
+| `Description` | `string?` | Optional instructions, maximum 4,000 characters |
+| `IsCompleted` | `bool` | Completion flag, defaults to false |
+| `CreatedAt` | `DateTimeOffset` | Creation instant, defaults to the insert transaction timestamp |
+
+##### `Materials`
+
+Stores one material line for a project and tracks its cost and purchase status.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `Id` | `int` | Generated primary key |
+| `ProjectId` | `int` | Required foreign key to Projects.Id |
+| `Name` | `string` | Required nonblank material name, maximum 200 characters |
+| `Quantity` | `decimal` | Positive quantity, including fractional amounts, numeric(10,2) |
+| `EstimatedCost` | `decimal` | Nonnegative estimated cost for the line, numeric(12,2) |
+| `ActualCost` | `decimal?` | Nonnegative actual cost for the line, numeric(12,2). Null represents an unknown cost |
+| `IsPurchased` | `bool` | Purchase flag, defaults to false |
+
+##### `ResourceLinks`
+
+Stores a labeled external resource at project or step level.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `Id` | `int` | Generated primary key |
+| `ProjectId` | `int?` | Foreign key to Projects.Id for a project-level link |
+| `StepId` | `int?` | Foreign key to Steps.Id for a step-level link |
+| `Label` | `string` | Required nonblank display text, maximum 200 characters |
+| `Url` | `string` | Required nonblank destination, maximum 2,048 characters |
+
+##### `AspNetUsers`
+
+Stores Identity accounts and serves as the ownership root for projects.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `Id` | `string` | Primary key and project owner identifier |
+| `UserName` | `string?` | Account name, maximum 256 characters |
+| `NormalizedUserName` | `string?` | Indexed canonical account name, maximum 256 characters |
+| `Email` | `string?` | Account email address, maximum 256 characters |
+| `NormalizedEmail` | `string?` | Indexed canonical email address, maximum 256 characters |
+| `EmailConfirmed` | `bool` | Whether the email address was verified |
+| `PasswordHash` | `string?` | Password credential hash |
+| `SecurityStamp` | `string?` | Credential change marker |
+| `ConcurrencyStamp` | `string?` | Optimistic concurrency marker |
+| `PhoneNumber` | `string?` | Account phone number |
+| `PhoneNumberConfirmed` | `bool` | Whether the phone number was verified |
+| `TwoFactorEnabled` | `bool` | Whether two-factor authentication is enabled |
+| `LockoutEnd` | `DateTimeOffset?` | Lockout expiration instant |
+| `LockoutEnabled` | `bool` | Whether the account can be locked out |
+| `AccessFailedCount` | `int` | Failed sign-in counter |
+
+##### `AspNetRoles`
+
+Stores Identity role definitions.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `Id` | `string` | Primary key |
+| `Name` | `string?` | Role name, maximum 256 characters |
+| `NormalizedName` | `string?` | Indexed canonical role name, maximum 256 characters |
+| `ConcurrencyStamp` | `string?` | Optimistic concurrency marker |
+
+##### `AspNetRoleClaims`
+
+Stores claim values associated with roles.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `Id` | `int` | Generated primary key |
+| `RoleId` | `string` | Required foreign key to AspNetRoles.Id |
+| `ClaimType` | `string?` | Claim kind |
+| `ClaimValue` | `string?` | Claim payload |
+
+##### `AspNetUserClaims`
+
+Stores claim values associated with individual accounts.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `Id` | `int` | Generated primary key |
+| `UserId` | `string` | Required foreign key to AspNetUsers.Id |
+| `ClaimType` | `string?` | Claim kind |
+| `ClaimValue` | `string?` | Claim payload |
+
+##### `AspNetUserLogins`
+
+Associates external-provider identities with local accounts.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `LoginProvider` | `string` | Provider identifier, composite primary key component |
+| `ProviderKey` | `string` | External account identifier, composite primary key component |
+| `ProviderDisplayName` | `string?` | Human-readable provider name |
+| `UserId` | `string` | Required foreign key to AspNetUsers.Id |
+
+##### `AspNetUserRoles`
+
+Joins accounts and roles in a many-to-many relationship.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `UserId` | `string` | Foreign key to AspNetUsers.Id and composite primary key component |
+| `RoleId` | `string` | Foreign key to AspNetRoles.Id and composite primary key component |
+
+##### `AspNetUserTokens`
+
+Stores Identity token values by account, provider, and token name.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `UserId` | `string` | Foreign key to AspNetUsers.Id and composite primary key component |
+| `LoginProvider` | `string` | Token provider, composite primary key component |
+| `Name` | `string` | Token name, composite primary key component |
+| `Value` | `string?` | Stored token value |
+
+##### `__EFMigrationsHistory`
+
+Records applied EF Core migrations. It is managed by EF Core and has no domain relationships.
+
+| Property | Type | Purpose |
+| --- | --- | --- |
+| `MigrationId` | `string` | Primary key, maximum 150 characters |
+| `ProductVersion` | `string` | EF Core version recorded with the migration, maximum 32 characters |
+
+#### Entity relationship diagram
+
+Each resource-link relationship is optional on its own. The exactly-one check applies across both.
 
 ```mermaid
 erDiagram
-    APPLICATION_USER ||--o{ PROJECT : owns
-    PROJECT ||--o{ STEP : contains
-    PROJECT ||--o{ MATERIAL : contains
-    PROJECT ||--o{ RESOURCE_LINK : "has (project-level)"
-    STEP ||--o{ RESOURCE_LINK : "has (step-level)"
+    AspNetUsers ||..o{ Projects : owns
+    Projects ||..o{ Steps : contains
+    Projects ||..o{ Materials : contains
+    Projects |o..o{ ResourceLinks : "has direct links"
+    Steps |o..o{ ResourceLinks : "has step links"
+    AspNetRoles ||..o{ AspNetRoleClaims : has
+    AspNetUsers ||..o{ AspNetUserClaims : has
+    AspNetUsers ||..o{ AspNetUserLogins : has
+    AspNetUsers ||--o{ AspNetUserRoles : joins
+    AspNetRoles ||--o{ AspNetUserRoles : joins
+    AspNetUsers ||--o{ AspNetUserTokens : has
 
-    APPLICATION_USER {
-        string Id PK "Identity default key type"
-        string Email
-        string UserName
-        string PasswordHash "unused until auth phase"
-    }
-    PROJECT {
+    Projects {
         int Id PK
         string UserId FK
         string Name
-        string Description
+        string Description "nullable"
         string Category
-        string Status
-        datetime CreatedAt
-        datetime UpdatedAt
+        ProjectStatus Status
+        DateTimeOffset CreatedAt
+        DateTimeOffset UpdatedAt
     }
-    STEP {
+    Steps {
         int Id PK
         int ProjectId FK
         int Position
         string Title
-        string Description
+        string Description "nullable"
         bool IsCompleted
-        datetime CreatedAt
+        DateTimeOffset CreatedAt
     }
-    MATERIAL {
+    Materials {
         int Id PK
         int ProjectId FK
         string Name
@@ -153,12 +318,67 @@ erDiagram
         decimal ActualCost "nullable"
         bool IsPurchased
     }
-    RESOURCE_LINK {
+    ResourceLinks {
         int Id PK
-        int ProjectId FK "nullable, exactly one of ProjectId/StepId"
-        int StepId FK "nullable, exactly one of ProjectId/StepId"
+        int ProjectId FK "nullable"
+        int StepId FK "nullable"
         string Label
         string Url
+    }
+    AspNetUsers {
+        string Id PK
+        string UserName "nullable"
+        string NormalizedUserName "nullable"
+        string Email "nullable"
+        string NormalizedEmail "nullable"
+        bool EmailConfirmed
+        string PasswordHash "nullable"
+        string SecurityStamp "nullable"
+        string ConcurrencyStamp "nullable"
+        string PhoneNumber "nullable"
+        bool PhoneNumberConfirmed
+        bool TwoFactorEnabled
+        DateTimeOffset LockoutEnd "nullable"
+        bool LockoutEnabled
+        int AccessFailedCount
+    }
+    AspNetRoles {
+        string Id PK
+        string Name "nullable"
+        string NormalizedName "nullable"
+        string ConcurrencyStamp "nullable"
+    }
+    AspNetRoleClaims {
+        int Id PK
+        string RoleId FK
+        string ClaimType "nullable"
+        string ClaimValue "nullable"
+    }
+    AspNetUserClaims {
+        int Id PK
+        string UserId FK
+        string ClaimType "nullable"
+        string ClaimValue "nullable"
+    }
+    AspNetUserLogins {
+        string LoginProvider PK
+        string ProviderKey PK
+        string ProviderDisplayName "nullable"
+        string UserId FK
+    }
+    AspNetUserRoles {
+        string UserId PK, FK
+        string RoleId PK, FK
+    }
+    AspNetUserTokens {
+        string UserId PK, FK
+        string LoginProvider PK
+        string Name PK
+        string Value "nullable"
+    }
+    __EFMigrationsHistory {
+        string MigrationId PK
+        string ProductVersion
     }
 ```
 
@@ -192,15 +412,15 @@ There is no authentication middleware yet. In Development, services that resolve
 - The target design applies migrations automatically on startup, a simplification for a single-instance, low-traffic portfolio deployment. This behavior is not implemented.
 - Connection strings and `ASPNETCORE_ENVIRONMENT=Production` will be supplied through deployment environment variables, not committed files. Development user seeding and current-user resolution are disabled outside Development.
 
-**CI/CD (planned)**: GitHub Actions will restore, build, and run the xUnit suite, including planned PostgreSQL integration tests using Testcontainers. Render auto-deployment from `main` and CI merge gating are not configured yet.
+**CI/CD (planned)**: GitHub Actions will restore, build, and run the xUnit suite, including the PostgreSQL integration tests with a disposable database server. Render auto-deployment from `main` and CI merge gating are not configured yet.
 
 ## Key Technical Decisions
 - **Controllers + service layer, no repository layer**: `DbContext` already is a Unit of Work/Repository; a separate repository layer would add ceremony without value at this project's size.
 - **`ApplicationUser : IdentityUser` and Identity-compatible schema from day one**, with a seeded default user resolved through `ICurrentUser`: accepts unused Identity columns pre-auth in exchange for no `UserId`-type rework and no hard-coded user IDs anywhere in business logic.
 - **Mixed primary key strategy**: `string` (Identity's default) for `ApplicationUser`, `int` for every other entity. Only the identity type needs to anticipate the auth phase.
-- **`ResourceLink`'s exactly-one-parent rule is enforced twice** (service layer and DB check constraint): defense in depth against both application bugs and direct database access.
-- **`Step.Position` uniqueness within a project is enforced twice** (the reordering logic in `IStepService` and a DB composite unique index on `(ProjectId, Position)`): the service keeps positions contiguous and valid during normal operation, while the database constraint guarantees the invariant even if a bug or a direct database write would otherwise violate it.
-- **Integration tests use a real, disposable PostgreSQL (Testcontainers) instead of EF Core's InMemory provider**: InMemory doesn't enforce relational integrity (check constraints, cascades, unique indexes), which would let real bugs pass silently.
+- **Resource link parent validation** uses a database check constraint. Planned service validation will translate invalid input into a clear client error.
+- **Step position uniqueness** is enforced by the database. The planned service will keep positions contiguous.
+- **Integration tests use a real, disposable PostgreSQL database**: InMemory doesn't enforce relational integrity (check constraints, cascades, unique indexes), which would let real bugs pass silently.
 - **Render for hosting**: matches this project's complexity, a Dockerized API, a static frontend, and managed Postgres, all deployed from one GitHub-connected dashboard, appropriate for a solo, low-traffic portfolio app.
 
 ## Project Conventions
@@ -210,7 +430,17 @@ Keep controllers thin; all business logic lives in services. Do not introduce a 
 
 ### Testing
 - **Unit tests (xUnit)**: pure business rules and calculations that don't need a database, e.g., cost aggregation (estimated/actual totals), progress derivation (completed vs. total steps), `ResourceLink` parent validation logic, step-position reordering logic.
-- **Integration tests (xUnit + `WebApplicationFactory` + Testcontainers for PostgreSQL)**: anything that touches EF Core or the database, e.g., ownership filtering, the `ResourceLink` check constraint, the `Step (ProjectId, Position)` unique constraint under reordering, cascade delete behavior, and the key API request/response paths (search/filter query handling, create/update/delete flows). A real disposable Postgres instance is used deliberately instead of the EF Core InMemory provider, since InMemory silently ignores relational constraints this project relies on.
+- **Integration tests (xUnit + `WebApplicationFactory` + PostgreSQL)** exercise real HTTP requests through the app pipeline and EF Core. Set `DIYPLANNER_TEST_POSTGRES` to a disposable PostgreSQL server connection string with permission to create and drop databases. The fixture replaces the database name with a generated one, applies the real migrations, and drops the generated database at teardown. It substitutes a test-only `ICurrentUser` and creates separate Identity users to exercise ownership. Without the variable, PostgreSQL tests report skips. The production route test and current-user unit tests run without PostgreSQL.
+
+To run the full suite with a local disposable PostgreSQL 16 instance:
+
+```bash
+docker run --rm -d --name diyplanner-crud-postgres -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:16
+docker exec diyplanner-crud-postgres pg_isready -U postgres
+DIYPLANNER_TEST_POSTGRES='Host=127.0.0.1;Port=55432;Username=postgres' dotnet test DiyPlanner.sln -m:1
+docker stop diyplanner-crud-postgres
+```
+
 
 ### Code Style
 Nullable reference types enabled. Async all the way down (`Async` suffix on service/controller methods). DTOs are distinct types from EF entities; controllers never accept or return entities directly. Standard C# naming: PascalCase for public members and types, camelCase for locals and parameters.
