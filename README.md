@@ -19,8 +19,8 @@ The React frontend, production hosting, and project name search are planned.
 
 | Area | Technology | Status |
 | --- | --- | --- |
-| Backend | C#, .NET 8, ASP.NET Core Web API | Implemented backend |
-| Persistence | EF Core 8.0.31, Npgsql provider 8.0.11 | Configured |
+| Backend | C#, .NET 10, ASP.NET Core Web API | Implemented backend |
+| Persistence | EF Core 10.0, Npgsql provider 10.0 | Configured |
 | Database | PostgreSQL 16, Docker Compose | Local development |
 | Identity | ASP.NET Core Identity | Cookie sessions and authorization |
 | Tests | xUnit | Unit and PostgreSQL-backed API tests |
@@ -53,7 +53,7 @@ ASP.NET Core Identity stores accounts in PostgreSQL through `AppDbContext`. A sc
 
 ## Prerequisites
 
-- .NET 8 SDK.
+- .NET 10 SDK.
 - Docker with Docker Compose support and a running Docker engine.
 - Git.
 - A free local port `15432` for PostgreSQL and `7209` for the HTTPS API.
@@ -138,7 +138,7 @@ The solution tests public health and anonymous access and uses real Identity coo
 
 ## Development progress
 
-The planning backend is integrated. Cookie authentication is implemented on the authentication branch. Frontend integration, production setup, and CI merge gating remain on the [roadmap](dev-docs/ROADMAP.md).
+The planning backend is integrated. Cookie authentication and backend CI are integrated. Frontend integration, production setup, and CI merge gating remain on the [roadmap](dev-docs/ROADMAP.md).
 
 ## Project documentation
 
