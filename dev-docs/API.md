@@ -4,7 +4,7 @@ Planning routes are available in Development with the seeded user. Other environ
 
 ## Projects
 
-`/api/projects` supports GET and POST. GET accepts `status` and exact `category` filters. `/api/projects/{id}` supports GET, PUT, and DELETE. PATCH `/api/projects/{id}/status` accepts a project status.
+`/api/projects` supports GET and POST. GET accepts `status` and exact `category` filters. `/api/projects/{id}` supports GET, PUT, and DELETE. PATCH `/api/projects/{id}/status` accepts a project status. GET `/api/projects/{id}/summary` returns `project`, `stepProgress`, and `materialTotals` in one response.
 
 ## Steps
 

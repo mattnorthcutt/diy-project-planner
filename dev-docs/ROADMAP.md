@@ -1,5 +1,5 @@
 <!-- Last updated: 2026-12-09 -->
-<!-- Last change: Completed Project CRUD and recorded the independent Step CRUD learning milestone -->
+<!-- Last change: Recorded the development-only backend MVP implementation -->
 
 # DIY Project Planner - Implementation Roadmap
 
@@ -40,29 +40,14 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   - **Given** a project owned by a different user, **When** it is requested, **Then** the API returns 404, not 403 or the project data.
   - **Given** a project is deleted, **When** it is requested again, **Then** the API returns 404.
 
-- [ ] **Step 5: Step API, ordering, and completion**
-  Independently implement Step CRUD using Project CRUD as the reference. Add step DTOs, `IStepService`/`StepService` (CRUD, completion toggle, and reordering that preserves the position invariant), and a nested `StepsController` under `/api/projects/{projectId}/steps`. Write unit tests for reordering logic and progress derivation, and integration tests that the unique constraint holds across insert/delete/reorder operations.
-  Architecture reference: Database schema > `Step.Position` uniqueness.
+- [x] **Step 5: Step API, ordering, and completion**
+  Implemented nested CRUD, completion PATCH, ordered positions, and completed/total counts. PostgreSQL tests cover ordering, ownership, and duplicate position conflicts. Bulk reorder and automatic compaction remain follow-ups.
 
-  **Acceptance Criteria**:
-  - **Given** a project with 3 steps, **When** a step is marked complete, **Then** the project's derived progress reflects "1 of 3 steps done" without any manually-set progress field.
-  - **Given** a project with steps in positions 1-3, **When** a step is reordered to a new position, **Then** all affected steps end up with distinct, contiguous positions and no `(ProjectId, Position)` collision occurs.
-  - **Given** a step is deleted from the middle of the order, **When** the remaining steps are listed, **Then** their positions are still contiguous starting from 1.
+- [x] **Step 6: Material entity and cost aggregation**
+  Implemented nested CRUD, purchase PATCH, and project material totals. PostgreSQL tests cover decimal precision, unknown actual cost, ownership, and totals after writes.
 
-- [ ] **Step 6: Material entity and cost aggregation**
-  Add material DTOs, `IMaterialService`/`MaterialService` (CRUD plus per-project estimated-vs-actual cost aggregation), and a nested `MaterialsController`. Write unit tests for the aggregation logic (including the nullable-`ActualCost` case) and integration tests for CRUD and ownership.
-
-  **Acceptance Criteria**:
-  - **Given** a project with materials totaling $100 estimated and $80 actual (one material not yet purchased and with a null `ActualCost`), **When** the project's cost totals are requested, **Then** the estimated total is $100 and the actual total only sums materials with a non-null `ActualCost`.
-  - **Given** a material is marked purchased, **When** the materials list is requested, **Then** purchased and not-yet-purchased materials are distinguishable in the response.
-
-- [ ] **Step 7: ResourceLink entity with the exactly-one-parent rule**
-  Add resource link DTOs, `IResourceLinkService`/`ResourceLinkService` (validates exactly one of `ProjectId`/`StepId` before insert/update), and controllers for `GET/POST /api/projects/{projectId}/links`, `GET/POST /api/projects/{projectId}/steps/{stepId}/links`, and the shared `PUT/DELETE /api/links/{linkId}`. Write unit tests for the parent-validation logic and an integration test that the DB check constraint rejects a direct violation.
-  Architecture reference: Database schema > `ResourceLink` exactly-one-parent invariant.
-
-  **Acceptance Criteria**:
-  - **Given** a request to create a link with both `ProjectId` and `StepId` set, **When** it is submitted, **Then** the API returns 400 without hitting the database.
-  - **Given** a project-level link and a step-level link both exist, **When** each is fetched from its respective endpoint, **Then** both are returned correctly with their label and URL.
+- [x] **Step 7: ResourceLink entity with the exactly-one-parent rule**
+  Implemented project and step resource-link collections and item routes. PostgreSQL tests verify both parent paths, HTTP(S) validation, cross-owner isolation, database constraints, and cascade deletion.
 
 - [ ] **Step 8: Project discovery (search and filter)**
   Extend `GET /api/projects` with name search. Exercise search on its own and with the existing category and status filters.
@@ -71,11 +56,8 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   - **Given** projects named "Deck Rebuild" and "Kitchen Sink", **When** `GET /api/projects?search=deck` is called, **Then** only "Deck Rebuild" is returned.
   - **Given** projects in multiple categories and statuses, **When** `category` and `status` are both supplied, **Then** only projects matching both filters are returned.
 
-- [ ] **Step 9: Project detail aggregation endpoint**
-  Assemble a single project-detail response DTO that combines the project's own fields with derived step-completion progress and material cost totals in one call, so the frontend doesn't need three round trips to render the detail view. This composes the services from Steps 4-6 rather than adding new business logic.
-
-  **Acceptance Criteria**:
-  - **Given** a project with steps and materials, **When** `GET /api/projects/{id}` (or a dedicated detail route) is called, **Then** the response includes step-completion progress and estimated/actual cost totals alongside the project fields.
+- [x] **Step 9: Project detail aggregation endpoint**
+  GET `/api/projects/{id}/summary` projects the owned project, step progress, and material totals in one SQL statement. PostgreSQL tests verify populated, empty, and inaccessible projects.
 
 - [ ] **Step 10: CI pipeline**
   Add a GitHub Actions workflow that restores, builds, and runs the full xUnit suite (unit and integration, with a disposable PostgreSQL service configured through `DIYPLANNER_TEST_POSTGRES`) on every push and pull request.

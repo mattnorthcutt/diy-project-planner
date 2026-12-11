@@ -12,6 +12,9 @@ public sealed record ProjectDetailDto(
     int Id, string Name, string? Description, string Category, ProjectStatus Status,
     DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
+public sealed record ProjectSummaryDto(
+    ProjectDetailDto Project, StepProgressDto StepProgress, MaterialTotalsDto MaterialTotals);
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class CreateProjectDto
 {

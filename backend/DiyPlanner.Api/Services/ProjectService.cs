@@ -37,6 +37,15 @@ public sealed class ProjectService(AppDbContext db, ICurrentUser currentUser) : 
             .SingleOrDefaultAsync(cancellationToken);
     }
 
+    public Task<ProjectSummaryDto?> GetSummaryAsync(int id, CancellationToken cancellationToken) =>
+        OwnedProjects().Where(p => p.Id == id)
+            .Select(p => new ProjectSummaryDto(
+                new ProjectDetailDto(p.Id, p.Name, p.Description, p.Category, p.Status, p.CreatedAt, p.UpdatedAt),
+                new StepProgressDto(p.Steps.Count(step => step.IsCompleted), p.Steps.Count()),
+                new MaterialTotalsDto(p.Materials.Sum(material => material.EstimatedCost),
+                    p.Materials.Sum(material => material.ActualCost) ?? 0m)))
+            .SingleOrDefaultAsync(cancellationToken);
+
     public async Task<ProjectDetailDto> CreateAsync(CreateProjectDto request, CancellationToken cancellationToken)
     {
         var now = UtcNow();

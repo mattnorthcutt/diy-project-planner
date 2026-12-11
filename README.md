@@ -154,7 +154,7 @@ For the HTTPS launch profile, trust the .NET development certificate as appropri
 curl http://localhost:5094/health
 ```
 
-The request is also provided in `backend/DiyPlanner.Api/DiyPlanner.Api.http`. Project CRUD and authentication endpoints do not exist yet.
+The health request is also provided in `backend/DiyPlanner.Api/DiyPlanner.Api.http`. The [planning API reference](dev-docs/API.md) covers projects, steps, materials, resource links, and project summaries. Planning routes are available only in Development while production authentication is pending.
 
 ## Build and automated tests
 
@@ -163,14 +163,15 @@ dotnet build DiyPlanner.sln
 dotnet test DiyPlanner.sln
 ```
 
-The test project is included in the solution. Its six unit tests cover the development user ID and rejection of seeded-user behavior outside Development. These tests do not require PostgreSQL and do not modify the database. Integration tests for seeding, persistence, and future ownership rules remain planned.
+The solution includes unit tests, production route tests, and PostgreSQL-backed HTTP integration tests. Set `DIYPLANNER_TEST_POSTGRES` to a dedicated disposable PostgreSQL server connection to run the database tests. The fixture applies migrations to generated test databases and removes those databases at teardown. Without the variable, the PostgreSQL tests are skipped. See the [disposable PostgreSQL setup](dev-docs/ARCHITECTURE.md#testing).
 
 ## Development progress
 
 - **Step 1 complete:** repository scaffolding, health endpoint, and local PostgreSQL.
 - **Step 2 complete:** EF Core/Npgsql configuration, local EF tooling, and applied Identity migration in the existing local database.
 - **Step 3 complete:** Identity Core services, development user seeding, `ICurrentUser`, and environment guards.
-- **Next:** Step 4, project entity, service, API, and ownership tests.
+- **Backend MVP implemented:** planning schema, scoped CRUD, step completion, purchase tracking, resource links, and project summaries.
+- **Upcoming:** authentication, CI, name search, and frontend integration.
 
 ## Project documentation
 
