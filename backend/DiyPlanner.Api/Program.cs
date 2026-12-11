@@ -30,6 +30,7 @@ if (builder.Environment.IsDevelopment())
     builder.Services.AddScoped<IProjectService, ProjectService>();
     builder.Services.AddScoped<IStepService, StepService>();
     builder.Services.AddScoped<IMaterialService, MaterialService>();
+    builder.Services.AddScoped<IResourceLinkService, ResourceLinkService>();
     builder.Services.AddScoped<SeedData>();
 }
 

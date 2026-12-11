@@ -13,6 +13,8 @@ public sealed class ProjectEnvironmentTests
     [InlineData("/api/projects/1/steps/progress")]
     [InlineData("/api/projects/1/materials")]
     [InlineData("/api/projects/1/materials/totals")]
+    [InlineData("/api/projects/1/resource-links")]
+    [InlineData("/api/projects/1/steps/1/resource-links")]
     public async Task ProductionKeepsHealthAvailableButProjectRoutesUnavailable(string route)
     {
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(
