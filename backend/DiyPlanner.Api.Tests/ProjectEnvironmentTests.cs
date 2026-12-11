@@ -7,8 +7,11 @@ namespace DiyPlanner.Api.Tests;
 
 public sealed class ProjectEnvironmentTests
 {
-    [Fact]
-    public async Task ProductionKeepsHealthAvailableButProjectRoutesUnavailable()
+    [Theory]
+    [InlineData("/api/projects")]
+    [InlineData("/api/projects/1/steps")]
+    [InlineData("/api/projects/1/steps/progress")]
+    public async Task ProductionKeepsHealthAvailableButProjectRoutesUnavailable(string route)
     {
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(
             builder => builder.UseEnvironment("Production"));
@@ -18,7 +21,7 @@ public sealed class ProjectEnvironmentTests
         });
 
         using var health = await client.GetAsync("/health");
-        using var projects = await client.GetAsync("/api/projects");
+        using var projects = await client.GetAsync(route);
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, projects.StatusCode);
     }
