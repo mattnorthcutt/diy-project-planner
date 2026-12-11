@@ -28,6 +28,7 @@ if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddScoped<ICurrentUser, SeededCurrentUser>();
     builder.Services.AddScoped<IProjectService, ProjectService>();
+    builder.Services.AddScoped<IStepService, StepService>();
     builder.Services.AddScoped<SeedData>();
 }
 
@@ -58,7 +59,7 @@ if (!app.Environment.IsDevelopment())
     controllers.Add(endpoint =>
     {
         if (endpoint.Metadata.OfType<ControllerActionDescriptor>().Any(
-            action => action.ControllerTypeInfo.AsType() == typeof(ProjectsController)))
+            action => action.ControllerTypeInfo.AsType() != typeof(HealthController)))
         {
             endpoint.Metadata.Add(new SuppressMatchingMetadata());
             endpoint.Metadata.Add(new SuppressLinkGenerationMetadata());
