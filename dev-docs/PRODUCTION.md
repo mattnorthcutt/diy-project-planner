@@ -26,7 +26,8 @@ Koyeb Free can run a Docker web service at similar CPU and RAM limits and sleeps
 | --- | --- | --- |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | Image |
 | `ProductionDeployment__Enabled` | `true` | Image |
-| `ASPNETCORE_HTTP_PORTS` and Render `PORT` | `8080` | Image and dashboard, respectively |
+| `PORT` | `10000` | Render environment |
+| `ASPNETCORE_HTTP_PORTS` | `10000` | Render environment, overriding the image default of `8080` |
 | `AllowedHosts` | Exact public hostname, with no scheme or port | Render environment |
 | `ProductionDeployment__HttpsAtIngress` | `true` for Render | Render environment |
 | `ProductionDeployment__KeyCertificateBase64` | Base64 of the RSA PKCS#12 certificate and private key | Render secret |
@@ -48,14 +49,15 @@ Leave both automatic forwarded-header environment switches unset. Render redirec
 
    ```bash
    umask 077
-   openssl req -x509 -newkey rsa:3072 -nodes -days 1095 \
-     -subj '/CN=DIY Planner Data Protection' -keyout wrapping.key -out wrapping.crt
+   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
+     -aes-256-cbc -out wrapping.key
+   openssl req -new -x509 -key wrapping.key -sha256 -days 1095 \
+     -subj '/CN=DIY Planner Data Protection' -out wrapping.crt
    openssl pkcs12 -export -inkey wrapping.key -in wrapping.crt -out wrapping.pfx
-   openssl base64 -A -in wrapping.pfx -out wrapping.b64
    ```
 
-   Restrict access to temporary files and remove them after secure transfer and backup. Track certificate expiry. For planned rotation, configure the new certificate as current and the former certificate as previous in the same deploy. New keys are wrapped by the current certificate. Retain backups of each wrapping certificate with matching database backups for recovery. Keep the previous certificate available while the current ring still needs it. Verify a session and CSRF token across the rotation before removing the previous secret. For a compromise, rotate credentials, revoke affected sessions and keys through an approved incident procedure, and require users to sign in again.
-5. In Render choose **New → Web Service**, connect the GitHub repository and branch `main`, select **Docker**, the **Free** instance plan, and the chosen region. Use `./Dockerfile`, leave the Docker command unset, and use Standard pipeline. Set port 8080, `/health` as the health check, and the assigned `onrender.com` hostname as `AllowedHosts`. Add the runtime and wrapping secrets before deployment. Use the provider subdomain, skip paid add-ons, and leave the filesystem ephemeral.
+   Keep the encrypted PKCS#12 in a secure backup and the export password in a password manager stored separately. Record the public certificate SHA-256 fingerprint and expiry. Reopen the backup using the hidden password prompt and compare its public fingerprint with the original. Base64 encodes the password-protected PKCS#12 and must still be treated as secret. Transfer it directly to Render through a trusted private clipboard or equivalent and clear it afterward. Restrict access to temporary files and remove them after secure transfer and backup. Track certificate expiry. For planned rotation, configure the new certificate as current and the former certificate as previous in the same deploy. New keys are wrapped by the current certificate. Retain backups of each wrapping certificate with matching database backups for recovery. Keep the previous certificate available while the current ring still needs it. Verify a session and CSRF token across the rotation before removing the previous secret. For a compromise, rotate credentials, revoke affected sessions and keys through an approved incident procedure, and require users to sign in again.
+5. In Render choose **New → Web Service**, connect the GitHub repository and branch `main`, select **Docker**, the **Free** instance plan, and the chosen region. Use `./Dockerfile`, leave the Docker command unset, and use Standard pipeline. Set both `PORT` and `ASPNETCORE_HTTP_PORTS` to `10000`, `/health` as the health check, and the assigned `onrender.com` hostname as `AllowedHosts`. Add the runtime and wrapping secrets before deployment. Use the provider subdomain, skip paid add-ons, and leave the filesystem ephemeral.
 6. Set Auto-Deploy to **Off** so migrations and deployment can be ordered explicitly. Render can perform an initial deploy during service creation, so start creation only after the current main SHA and database migrations are verified. For subsequent releases use **Manual Deploy → Deploy a specific commit** and enter the full verified main SHA. Confirm successful Backend CI and Frontend CI on that SHA, including production verification.
 7. Confirm Render reports the requested SHA as live. Confirm the service type is Free. Run the smoke checklist on the real HTTPS endpoint and record results on #18. After confirming cold wake and session continuity, add the README live link and publish v1.0.0. A public endpoint and provider-specific resource usage still require live verification.
 
@@ -76,23 +78,69 @@ psql 'host=<direct-host> dbname=planner user=<migration-owner> sslmode=verify-fu
 
 Use a PostgreSQL client configured with trusted roots (for supported libpq versions, `sslrootcert=system`) and an interactive password prompt or a user-only `PGPASSFILE`. Inspect SQL before executing. Check the target host and database, make a backup, and confirm staging succeeded on an empty database. Check `"__EFMigrationsHistory"` afterward. For the initial release expect `20261027215800_InitialIdentityCreate`, `20261201224010_AddProjectPlanningSchema`, and `20261211035817_StoreDataProtectionKeys`.
 
-Create the runtime role through the owner’s interactive `psql` session. Use a strong generated password with the `\password` prompt.
+If `sslrootcert=system` fails in the Docker client but Ubuntu trusts the direct Neon endpoint, mount the trusted Ubuntu CA bundle read-only. Use the Neon production branch's direct hostname and enter the password only at the hidden prompt.
 
-```sql
-CREATE ROLE planner_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
-\password planner_app
-GRANT CONNECT ON DATABASE planner TO planner_app;
-REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO planner_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO planner_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO planner_app;
-REVOKE ALL ON TABLE "__EFMigrationsHistory", "DataProtectionKeys" FROM planner_app;
-GRANT SELECT, INSERT ON TABLE "DataProtectionKeys" TO planner_app;
+```bash
+read -r -p 'Neon direct hostname: ' neon_host
+docker run --rm -it \
+  -v /etc/ssl/certs/ca-certificates.crt:/tmp/ubuntu-ca.crt:ro \
+  postgres:17 psql -X -W \
+  "host=$neon_host port=5432 dbname=planner user=planner_owner sslmode=verify-full sslrootcert=/tmp/ubuntu-ca.crt gssencmode=disable channel_binding=require connect_timeout=30"
 ```
 
-For an existing app role, apply the grants for the new table and its sequence as the schema owner before deploying. Review privileges after migrations, including any inherited or default grants. Verify the runtime can insert and read key rows, and lacks permission to modify or delete existing keys, create schema objects, or update EF migration history. Treat access to the key table as privileged even though the payload is encrypted. Do not grant key table access to analytics, public APIs, or other service roles.
+Confirm the client TLS session with `\conninfo`. Neon terminates client TLS at its proxy, including for direct endpoints. The backend's `pg_stat_ssl` describes its own connection and cannot establish whether the client-to-proxy leg used TLS.
+
+Before deploying to Render, independently test the exact production image against the direct Neon hostname with the restricted runtime role, `SSL Mode=VerifyFull`, and `GSS Encryption Mode=Disable`. Run it locally with loopback-only ingress and verify a database-backed operation through Npgsql. A health response alone does not exercise PostgreSQL. The Docker `psql` CA mount does not carry over to the app image. If Npgsql rejects the certificate, verify its trust chain and the image CA store and repeat with verified TLS before deploying.
+
+Create the runtime role through the owner’s interactive `psql` session. Keep it `NOLOGIN` while preparing the schema and grants. Neon currently rejects the SCRAM verifier sent by `psql \password`. Its documented bootstrap uses a disposable initial password on the SQL-created role, followed by a reset of that same role through the Neon Console or API before enabling LOGIN. The initial value can appear in query history. Use that documented bootstrap only if the operator explicitly accepts a disposable value in provider query history. For a strict no-credential-logging deployment, pause and obtain a supported first-password procedure with logging assurances from Neon before setting a password. Store only the replacement credential in the password manager and Render secrets. [Neon SQL role and password rules](https://neon.com/docs/manage/roles).
+
+```sql
+CREATE ROLE planner_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+
+```
+
+Once the migrations have committed, run these grants in a separate owner transaction in the dedicated `planner` database. In interactive psql, run `BEGIN;` separately and verify that the default prompt gains `*` before running the grants. Review the effective ACLs before committing, then repeat the checks from a second owner session to confirm the committed state. The current app uses Identity user records and reads user claims. It does not use Identity roles, external logins, or token storage. The key ID is a PostgreSQL identity column, so the runtime does not need a direct sequence grant.
+
+```sql
+REVOKE CONNECT, TEMPORARY ON DATABASE planner FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT CONNECT ON DATABASE planner TO planner_app;
+GRANT USAGE ON SCHEMA public TO planner_app;
+GRANT SELECT, INSERT, UPDATE ON public."AspNetUsers" TO planner_app;
+GRANT SELECT ON public."AspNetUserClaims" TO planner_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public."Projects", public."Steps", public."Materials", public."ResourceLinks" TO planner_app;
+GRANT SELECT, INSERT ON public."DataProtectionKeys" TO planner_app;
+```
+
+Verify that `planner_app` remains `NOLOGIN`, can connect once enabled, can use the `public` schema, and has no database CREATE, TEMPORARY, or schema CREATE privileges. Check CREATE and TEMPORARY separately. Verify the explicit table matrix above and confirm the other Identity tables and migration history have no runtime grants. Treat access to the key table as privileged even though the payload is encrypted. After password bootstrap and rotation, enable LOGIN as the owner with `ALTER ROLE planner_app LOGIN;` and verify the new credential.
+
+### Deployment checkpoint
+
+The operator verified the direct Neon connection as `planner_owner` and created `planner_app` with SQL. It remains disabled and has no Neon administrator membership. The three reviewed migrations from `9225a18` committed as `planner_owner`. Verification found 13 owner-owned tables, 12 check constraints, 11 foreign keys, 13 primary keys and 26 valid indexes, including 16 unique indexes. The first grant check found an effective database DDL privilege. A second owner session confirmed the runtime table grants were not visible and separated the database privileges: CREATE was false, while TEMPORARY came from PUBLIC. The database ACL showed separate grants to the owner and Neon administrator, and the runtime had no role memberships. Reapply the grants in a confirmed transaction and revoke CONNECT and TEMPORARY from PUBLIC on the dedicated planner database. The direct owner and Neon administrator grants stay in place. The operator reapplied the grants in a confirmed transaction, checked the complete matrix before committing, then independently confirmed it from a second owner session. Effective database CREATE and TEMPORARY are both false, every extra table privilege is false, and the runtime remains NOLOGIN. The operator authorized a one-time exception for a locally generated, disposable first-password value because Neon requires password-bearing SQL before its Console can rotate a passwordless SQL-created role. Keep the role NOLOGIN during initialization and immediate Console rotation. The disposable value may appear in provider query history and is never used to authenticate. Protect the final Console-generated password in the password manager and verify rotation, role attributes, memberships, and committed grants before enabling login. Stop on any failure or uncertain outcome. The production-image TLS check remains pending.
+
+
+Initial bootstrap pastes produced no SQL command tag, and the Console reported that the role had no password to rotate. Those attempts remain unverified. Individual diagnostics confirmed visible output, the correct owner and database, and NOLOGIN. The local generation probe initially treated escaped shell variable syntax literally. Unescaped shell expansion produced 64 hexadecimal characters with shell exit code 0. For the controlled attempt, enter each command separately, check the length without printing the value, require the ALTER ROLE command tag and SQLSTATE 00000, clear the local variable, and immediately rotate through the existing role in the Console. Stop on any uncertain result.
+
+The operator reported an unexpected server connection termination during the first controlled initialization. The owner client reconnected over TLS 1.3. The subsequent initialization returned ALTER ROLE and SQLSTATE 00000, the local bootstrap variable was cleared, and Neon Console confirmed rotation. A catalog check confirmed the runtime remained NOLOGIN. Reverify the committed privileges before enabling login. Runtime authentication and the production image’s TLS check remain pending.
+
+Step 6B passed. The operator reverified role attributes, zero memberships, and the committed database, schema, and table privileges. After enabling LOGIN, the restricted role authenticated over verified client TLS with the rotated credential. Permitted reads succeeded and the migration history read failed with SQLSTATE 42501. This verified psql, independently of the production image trust check, which remains pending.
+
+
+The operator confirmed Step 7: the RSA wrapping certificate was generated, the export password was stored securely, the encrypted PKCS#12 backup was verified, and the production-image Npgsql VerifyFull probe succeeded against Neon using the restricted runtime role. The application is deployed on the Render-provided HTTPS subdomain.
+
+The first fully configured Render deploy reported an internal health check at port 10000 while Kestrel logged a listener on port 8080. The image sets ASPNETCORE_HTTP_PORTS=8080, and Kestrel does not automatically follow Render’s PORT. Align both variables to 10000 in the DIY Project Planner service’s Environment page, save without deploying, and manually deploy the same verified SHA. Keep the exact hostname, HTTPS ingress and /health path. Confirm Kestrel listens on 10000, Render declares the commit live and public HTTPS /health returns 200. On the live service, aligning both ports to 10000 corrected the listener mismatch.
+
+Render subsequently confirmed Kestrel listening on port 10000 but continued waiting for the HTTP probe. Render documents that the probe sets Host to a verified custom domain when one exists, otherwise the service subdomain. Local tests on the release image gave 200 with ingress mode enabled for both the exact service hostname and its port-qualified form. An unlisted host returned 400. With ingress mode off, the exact host returned 400 even with X-Forwarded-Proto: https. The anonymous GET /health requires no database operation. Verify the new service’s effective port pair, exact AllowedHosts, ingress setting, and health path. If the probe still fails, temporarily enable logging for Microsoft.AspNetCore.Hosting.Diagnostics at Information and Microsoft.AspNetCore.HostFiltering at Debug on the same SHA. Use the logged request host and status to distinguish filtering, ingress rejection and a probe that never reached the app. Remove temporary diagnostic logging after collecting evidence. The operator removed the URL scheme from AllowedHosts and confirmed the corrected deployment went live.
 
 `20261211035817_StoreDataProtectionKeys` adds a table and leaves existing application data intact. The first application use creates a Data Protection key as needed. A prior filesystem key ring is not copied by the migration. For an existing live disk-backed service, plan a separately approved key migration or a scheduled session reset before switching. This project had no verified prior public instance.
+
+## Live deployment record
+
+The application is live at [DIY Project Planner](https://diy-project-planner.onrender.com). The running application commit is `9225a18eded612b076c603bfa9b2d96bb43bd253`. Subsequent documentation changes can merge while that verified build stays deployed.
+
+The operator checked the signed-in dashboards and confirmed Render Free, Neon Free, no persistent disk, Auto-Deploy Off, and removal of both temporary diagnostic logging variables. The previously exposed deploy hook was regenerated. Keep the replacement hook private and use the dashboard to promote future verified SHAs. [Render deploy hook rotation](https://render.com/docs/deploy-hooks#triggering-a-deploy)
+
+The operator completed a manual demo. Separate live automated checks verified the public HTTPS certificate, HTTP redirect, liveness, SPA deep links, protected API responses, and security headers. Both responsive browser workflows passed with synthetic users and deleted their project data. See the release handoff for restart verification and remaining limitations.
 
 ## Smoke tests and operations
 

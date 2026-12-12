@@ -101,12 +101,8 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
   **Acceptance Criteria**:
   - **Given** a fresh clone, **When** `docker compose up` is run, **Then** the API and PostgreSQL both start and the API successfully connects to the database.
 
-- [ ] **Step 17: Deploy the MVP to Render**
-  Provision hosting when authorized. Serve the SPA and API from one HTTPS origin and configure managed PostgreSQL. See the [same-origin deployment requirements](FRONTEND.md#release-architecture).
-
-  **Acceptance Criteria**:
-  - **Given** a push to `main` with a green CI run, **When** Render's auto-deploy triggers, **Then** the live site reflects the change within the deploy's normal timeframe.
-  - **Given** the deployed app, **When** a project is created, its steps marked complete, and materials added through the live URL, **Then** the full flow works end to end against production data.
+- [x] **Step 17: Deploy the MVP to Render**
+  Render Free serves the frontend and API under one HTTPS origin. Neon Free holds application data and the encrypted key ring. Production uses manual deployment of the verified SHA after controlled migrations. See the [production runbook](PRODUCTION.md).
 
 - [x] **Step 18: Merge ASP.NET Core Identity authentication**
   Registration, login, logout, current-user resolution, secure cookies, CSRF protection, and production HTTP tests merged in PR #22. The frontend uses the same-origin cookie contract.
@@ -118,3 +114,10 @@ Generated from: dev-docs/PRD.md, dev-docs/ARCHITECTURE.md
 
 - [x] **Upgrade to a supported .NET runtime before deployment**
   PR #24 moved the backend to .NET 10 LTS. The original migrations apply, the current model has no pending schema changes, and the complete PostgreSQL suite passes.
+
+## Post-release priorities
+
+1. Rehearse database and key-ring recovery, review logs and quotas, and track certificate expiration.
+2. Study the application and document independently reproduced work. [Learning roadmap](LEARNING-ROADMAP.md)
+3. Evaluate project name search, pagination, and transactional bulk reordering. [Issue #20](https://github.com/mattnorthcutt/diy-project-planner/issues/20)
+4. Evaluate account recovery and personal data export before collaboration.

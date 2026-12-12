@@ -1,5 +1,7 @@
 # DIY Project Planner
 
+**[Open the live demo](https://diy-project-planner.onrender.com)**
+
 A full-stack application for organizing hands-on projects, from home repairs and car maintenance to PC builds and crafts. The goal is to keep project steps, materials, costs, and useful resources together so it is easy to resume work after a break.
 
 ## The problem
@@ -16,7 +18,7 @@ DIY plans often end up scattered across notes, shopping lists, browser tabs, and
 - Responsive workspace with dashboard filters, step progress, material purchase status and estimated versus actual cost totals.
 - Project- and step-level resource links with URL validation.
 
-Deployment targets a $0 Render Free Docker service and a Neon Free database. Provider setup and public verification are pending.
+The live application runs as one Docker web service on Render Free with Neon Free PostgreSQL. The deployed application commit is [`9225a18`](https://github.com/mattnorthcutt/diy-project-planner/commit/9225a18eded612b076c603bfa9b2d96bb43bd253).
 
 ## Technology stack
 
@@ -121,7 +123,7 @@ docker compose up -d postgres
 docker compose ps
 ```
 
-Compose publishes development PostgreSQL on `127.0.0.1:15432` and stores data in the `postgres_data` named volume. The loopback binding restricts access to the Docker host. Production PostgreSQL should use a private network. Initialization variables take effect when the database volume is first initialized. Editing `.env` leaves the existing database credentials in place. Keep local settings consistent with that database and preserve the named volume when recreating the container.
+Compose publishes development PostgreSQL on `127.0.0.1:15432` and stores data in the `postgres_data` named volume. The loopback binding restricts access to the Docker host. Initialization variables take effect when the database volume is first initialized. Editing `.env` leaves the existing database credentials in place. Keep local settings consistent with that database and preserve the named volume when recreating the container.
 
 ### 3. Restore dependencies and local tools
 
@@ -154,9 +156,18 @@ curl https://localhost:7209/health
 
 Swagger is available at `https://localhost:7209/swagger` in Development. Create your own account before accessing planning routes. Data previously owned by the passwordless development account remains under that original owner.
 
-## Available API endpoints
+## API overview
 
-The [API reference](dev-docs/API.md) documents authentication and CSRF, planning routes, and the public `GET /health` endpoint.
+| Route family | Purpose |
+| --- | --- |
+| `/api/auth` | Registration, sessions, and antiforgery tokens |
+| `/api/projects` | Owner-scoped projects, filters, and summaries |
+| Nested project and step routes | Ordered steps, materials, and resource links |
+| `GET /health` | Public process health |
+
+Identity uses Secure, HttpOnly, SameSite Strict cookies. A separate antiforgery token is required for writes. Logout rotates the security stamp, invalidating previously issued tickets. Ownership remains enforced by service queries. See the [API reference](dev-docs/API.md) and [technical case study](dev-docs/CASE-STUDY.md).
+
+The React development server uses a locally trusted HTTPS certificate and proxies API calls to Kestrel. See the [frontend setup](dev-docs/FRONTEND.md#develop-locally) for the certificate and Node commands.
 
 ## Build and automated tests
 
@@ -180,6 +191,13 @@ bash scripts/verify-production.sh
 
 Protected main requires a pull request and successful backend and frontend checks. Production promotion is a deliberate deployment of a verified main commit after review of its migration SQL. See the [production deployment and rollback runbook](dev-docs/PRODUCTION.md).
 
+## Engineering decisions and tradeoffs
+
+- A single HTTPS origin keeps the SPA and API on the same cookie boundary.
+- PostgreSQL constraints protect invariants when concurrent requests reach the database.
+- Encrypted database-backed Data Protection keys survive app replacement. Recovery also requires the separately backed-up wrapping certificate.
+- Manual promotion sequences the migration before the verified application commit. Free hosting limits availability and recovery windows.
+
 ## Limitations and roadmap
 
 The free hosting tiers can sleep or suspend at usage limits. Accounts currently use handles and passwords, with no self-service recovery, MFA, or email verification. Core planning is private to each account. Project name search, collaboration, and data export are future work. See the [roadmap](dev-docs/ROADMAP.md).
@@ -188,7 +206,9 @@ The free hosting tiers can sleep or suspend at usage limits. Accounts currently 
 
 - [Product Requirements](dev-docs/PRD.md)
 - [Technical Architecture](dev-docs/ARCHITECTURE.md)
-- [Implementation Roadmap](dev-docs/ROADMAP.md)
+- [Implementation roadmap](dev-docs/ROADMAP.md)
+- [Independent learning roadmap](dev-docs/LEARNING-ROADMAP.md)
+- [Portfolio and demonstration materials](dev-docs/PORTFOLIO.md)
 
 ## React frontend
 
